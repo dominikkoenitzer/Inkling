@@ -228,4 +228,4 @@ See [`CHANGELOG.md`](CHANGELOG.md) for release history.
 
 **dominikkoenitzer** — software engineer in Zürich, Switzerland.
 
-[portfolio-izanagi.vercel.app](https://portfolio-izanagi.vercel.app) · [@dominikkoenitzer](https://github.com/dominikkoenitzer) · [dominikkoenitzer@users.noreply.github.com](mailto:dominikkoenitzer@users.noreply.github.com)
+[portfolio-izanagi.vercel.app](https://portfolio-izanagi.vercel.app) · [CV](https://portfolio-izanagi.vercel.app/cv) · [@dominikkoenitzer](https://github.com/dominikkoenitzer) · [dominikkoenitzer@users.noreply.github.com](mailto:dominikkoenitzer@users.noreply.github.com)
