@@ -70,21 +70,23 @@ export function updateNote(id: number, patch: Record<string, unknown>, base?: No
 /* ------------------------------- Empty notes ------------------------------ */
 
 /**
- * Deletes a live note for good if it is still completely empty and nothing hangs off it.
- * Returns whether it went. Such a note skips the trash: there is nothing in it to undo.
+ * Takes a live note away if it is completely empty and nothing hangs off it; returns whether
+ * it went. A note never written since it was made goes for good: there is nothing in it to
+ * undo. One that was written and then emptied goes to the trash, so its text can come back.
  */
 export function dropIfEmpty(id: number): boolean {
   const db = getDb()
   const tx = db.transaction(() => {
-    const note = db.prepare(`SELECT title, content FROM notes WHERE id = ? AND deleted_at IS NULL`).get(id) as
-      | Pick<Note, 'title' | 'content'>
+    const note = db.prepare(`SELECT title, content, created_at, updated_at FROM notes WHERE id = ? AND deleted_at IS NULL`).get(id) as
+      | Pick<Note, 'title' | 'content' | 'created_at' | 'updated_at'>
       | undefined
     if (!note || !isEmptyNote(note.title, note.content)) return false
     const linked = db
       .prepare(`SELECT (SELECT COUNT(*) FROM tasks WHERE note_id = @id) + (SELECT COUNT(*) FROM flashcard_decks WHERE note_id = @id) AS n`)
       .get({ id }) as { n: number }
     if (linked.n > 0) return false
-    db.prepare(`DELETE FROM notes WHERE id = ?`).run(id)
+    if (note.updated_at !== note.created_at) db.prepare(`UPDATE notes SET deleted_at = ? WHERE id = ?`).run(now(), id)
+    else db.prepare(`DELETE FROM notes WHERE id = ?`).run(id)
     ftsDelete('note', id)
     return true
   })

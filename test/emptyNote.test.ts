@@ -6,7 +6,7 @@ let db: ReturnType<typeof openSqlite>['db']
 
 vi.mock('../src/main/db', () => ({ getDb: () => db }))
 
-const { createNote, dropEmptyNotes, dropIfEmpty, getNote, removeNote } = await import('../src/main/repos/notes')
+const { createNote, dropEmptyNotes, dropIfEmpty, getNote, removeNote, updateNote } = await import('../src/main/repos/notes')
 
 const doc = (...texts: string[]): string =>
   JSON.stringify({ type: 'doc', content: texts.map((text) => ({ type: 'paragraph', content: text ? [{ type: 'text', text }] : undefined })) })
@@ -62,6 +62,20 @@ describe('dropping empty notes', () => {
     expect(getNote(empty.id)).toBeNull()
     expect(getNote(spaces.id)).toBeNull()
     expect(getNote(one.id)).not.toBeNull()
+  })
+
+  it('a note that held text and was emptied goes to the trash, not away for good', () => {
+    const held = createNote({ notebook_id: 1, content: doc('x') })
+    // Made earlier, emptied now: by Ctrl+A and Backspace, or by an assistant's edit.
+    db.prepare(`UPDATE notes SET created_at = '2026-10-01T08:00:00.000Z' WHERE id = ?`).run(held.id)
+    updateNote(held.id, { content: doc('') })
+    expect(dropIfEmpty(held.id)).toBe(true)
+    expect(getNote(held.id)).toMatchObject({ content: doc(''), deleted_at: expect.any(String) })
+    const later = createNote({ notebook_id: 1, content: doc('y') })
+    db.prepare(`UPDATE notes SET created_at = '2026-10-01T08:00:00.000Z' WHERE id = ?`).run(later.id)
+    updateNote(later.id, { content: doc('') })
+    expect(dropEmptyNotes()).toBe(1)
+    expect(getNote(later.id)?.deleted_at).toEqual(expect.any(String))
   })
 
   it('leaves trashed notes and notes with linked to-dos or decks alone', () => {
