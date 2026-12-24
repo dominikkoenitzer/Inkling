@@ -1,6 +1,6 @@
 import { app, clipboard, ipcMain, BrowserWindow, dialog, nativeTheme } from 'electron'
 import fs from 'fs'
-import { basename, dirname, join } from 'path'
+import { dirname, join } from 'path'
 import { randomBytes } from 'crypto'
 import * as repos from './repos'
 import { assistantStatus, connectAssistant, disconnectAssistant, placesFor, setupJson, type AssistantId, type Launch } from './assistants'
@@ -13,7 +13,8 @@ import type { ReviewGrade } from '@shared/types'
  * full disk or a power cut in the write leaves the earlier file as it was.
  */
 function writeBeside(target: string, contents: string): void {
-  const temp = join(dirname(target), `.${basename(target)}.${randomBytes(6).toString('hex')}.tmp`)
+  // A short name of its own, so a target named as long as the system allows still gets one.
+  const temp = join(dirname(target), `.inkling-${randomBytes(6).toString('hex')}.tmp`)
   try {
     const fd = fs.openSync(temp, 'wx')
     try {
@@ -23,10 +24,17 @@ function writeBeside(target: string, contents: string): void {
     } finally {
       fs.closeSync(fd)
     }
-    fs.renameSync(temp, target)
   } catch (err) {
     fs.rmSync(temp, { force: true })
     throw err
+  }
+  try {
+    fs.renameSync(temp, target)
+  } catch (err) {
+    fs.rmSync(temp, { force: true })
+    // A file another program holds open cannot be replaced, only written over, as before.
+    if (!['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err
+    fs.writeFileSync(target, contents)
   }
 }
 

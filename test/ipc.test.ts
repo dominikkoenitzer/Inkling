@@ -62,6 +62,40 @@ describe('app.saveFile', () => {
   })
 })
 
+describe('app.saveFile where the file cannot be replaced', () => {
+  it('writes over a file another program holds open', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'inkling-export-'))
+    const target = join(dir, 'out.md')
+    writeFileSync(target, 'open in another program')
+    mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target })
+    const held = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+    })
+    try {
+      await expect(call('app.saveFile', 'out.md', '# New')).resolves.toEqual({ saved: true, path: target })
+      expect(readFileSync(target, 'utf8')).toBe('# New')
+      expect(readdirSync(dir)).toEqual(['out.md'])
+    } finally {
+      held.mockRestore()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('saves under a name as long as the system allows', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'inkling-export-'))
+    const name = `${'n'.repeat(252)}.md`
+    const target = join(dir, name)
+    mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target })
+    try {
+      await expect(call('app.saveFile', name, '# New')).resolves.toEqual({ saved: true, path: target })
+      expect(readFileSync(target, 'utf8')).toBe('# New')
+      expect(readdirSync(dir)).toEqual([name])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('settings.set', () => {
   it('writes the theme', () => {
     call('settings.set', 'theme', 'dark')
