@@ -865,6 +865,24 @@ describe('the startup backup', () => {
     })
   })
 
+  it('keeps the newest copy with notes in it when the library has none', () => {
+    const { dir, raw } = folder(false)
+    const noted = open(join(dir, 'noted.db'))
+    migrate(noted.db)
+    noted.raw.exec(`INSERT INTO notes (notebook_id, title, content) VALUES (NULL, 'Field notes', '{}')`)
+    noted.raw.prepare('VACUUM INTO ?').run(join(dir, 'backups', earlier[0]))
+    noted.raw.close()
+    for (const f of earlier.slice(1)) raw.prepare('VACUUM INTO ?').run(join(dir, 'backups', f))
+    try {
+      openDb(dir)
+      const now = kept(dir)
+      expect(now).toHaveLength(5)
+      expect(now.slice(0, 4)).toEqual([earlier[0], ...earlier.slice(2)])
+    } finally {
+      raw.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 
   it('still makes its copy while an assistant is writing one', () => {
     const { dir, raw } = folder(false)

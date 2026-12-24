@@ -183,6 +183,7 @@ class MissingDataError extends Error {
 
 /** True when the backups folder holds at least one finished copy. */
 const HAS_TABLES = `SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1`
+const HAS_NOTES = `SELECT 1 FROM notes LIMIT 1`
 
 /** Asks a backup copy one question; a copy that cannot be read answers no. */
 function copyHas(path: string, sql: string): boolean {
@@ -566,8 +567,14 @@ function backup(d: Database.Database, dir: string): void {
     .readdirSync(backupsDir)
     .filter((f) => f.startsWith('inkling-') && f.endsWith('.db'))
     .sort()
-  while (files.length > 5) {
-    const oldest = files.shift()!
+  // The newest copy with notes in it stays, so a library emptied of its notes cannot turn the
+  // last copy that has them out.
+  const noted = [...files].reverse().find((f) => copyHas(join(backupsDir, f), HAS_NOTES))
+  let count = files.length
+  const older = files.filter((f) => f !== noted)
+  while (count > 5 && older.length > 0) {
+    const oldest = older.shift()!
+    count--
     // One copy that cannot be removed must not stop the pruning, or every start would add one.
     try {
       fs.unlinkSync(join(backupsDir, oldest))
