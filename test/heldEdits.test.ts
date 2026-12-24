@@ -267,9 +267,10 @@ describe('a note typed in while saves and an assistant are at work', () => {
     save(asPage('one\n\ntwo'), asPage('one'))
     updateNote(id, { content: asPage('one') })
     call('notes.get', id)
-    hold(asPage('one\n\nthree'), asPage('one'))
+    // The same words typed again are new words.
+    hold(asPage('one\n\ntwo'), asPage('one'))
     saveHeldEdits()
-    expect(stored()).toBe('one\n\nthree')
+    expect(stored()).toBe('one\n\ntwo')
   })
 
   it('keeps the card ids stamped while a line is typed on', () => {
@@ -303,12 +304,13 @@ describe('a note typed in while saves and an assistant are at work', () => {
     expect(stored()).toBe(to ? `${to}\n\nlast\n\ntyped` : 'last\n\ntyped')
   })
 
-  it('takes no late save from a page that is closing', () => {
+  it('takes no late save from a page that is closing', async () => {
     create(asPage('x'))
     hold(asPage('x\n\n- [ ] buy milk'), asPage('x'))
     expect(saveBeforeClose()).toBeNull()
-    saveTodos(asPage('x\n\n- [ ] buy milk'), asPage('x'))
-    save(asPage('late'), asPage('x'))
+    // An answer would have the page merge what was just written with itself, and send that.
+    const late = [saveTodos(asPage('x\n\n- [ ] buy milk'), asPage('x')), save(asPage('late'), asPage('x'))]
+    expect(await Promise.race([...late, Promise.resolve('no answer')])).toBe('no answer')
     expect(stored()).toBe('x\n\n- [ ] buy milk')
     expect(openTasks()).toHaveLength(1)
   })
