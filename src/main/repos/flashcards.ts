@@ -1,6 +1,6 @@
 import { getDb } from '../db'
 import { now } from './dates'
-import { ftsDelete, ftsUpsert } from './search'
+import { ftsDelete, ftsUpsert, withIndex } from './search'
 import { getSetting } from './settings'
 import { RATINGS, parseParams, schedule } from '@shared/fsrs'
 import { clozeNumbers } from '@shared/cloze'
@@ -43,17 +43,21 @@ function insertDeck(notebookId: number, name: string, noteId: number | null = nu
 }
 
 export function createDeck(notebookId: number, name: string): Deck {
-  return getDeck(insertDeck(notebookId, name))
+  return getDeck(withIndex(() => insertDeck(notebookId, name)))
 }
 
 export function renameDeck(id: number, name: string): void {
-  getDb().prepare(`UPDATE flashcard_decks SET name = ? WHERE id = ?`).run(name, id)
-  ftsUpsert('deck', id, name, '')
+  withIndex(() => {
+    getDb().prepare(`UPDATE flashcard_decks SET name = ? WHERE id = ?`).run(name, id)
+    ftsUpsert('deck', id, name, '')
+  })
 }
 
 export function removeDeck(id: number): void {
-  getDb().prepare(`DELETE FROM flashcard_decks WHERE id = ?`).run(id)
-  ftsDelete('deck', id)
+  withIndex(() => {
+    getDb().prepare(`DELETE FROM flashcard_decks WHERE id = ?`).run(id)
+    ftsDelete('deck', id)
+  })
 }
 
 export function listCards(deckId: number): Card[] {
@@ -286,7 +290,8 @@ export function syncNoteCards(
   const db = getDb()
   let deckId = 0
   const lineIds: number[] = []
-  db.transaction(() => {
+  withIndex(() => {
+    lineIds.length = 0 // a write that is run again starts over
     const linked = db.prepare(`SELECT id FROM flashcard_decks WHERE note_id = ? ORDER BY id LIMIT 1`).get(noteId) as
       | { id: number }
       | undefined
@@ -330,6 +335,6 @@ export function syncNoteCards(
       for (const c of group) db.prepare(`DELETE FROM flashcards WHERE id = ?`).run(c.id)
     }
     stampStoredLines(noteId, clean, lineIds)
-  }).immediate() // reads before it writes, like syncNoteTasks
+  }, true) // reads before it writes, like syncNoteTasks
   return { deck: getDeck(deckId), lineIds }
 }

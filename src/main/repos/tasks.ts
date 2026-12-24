@@ -31,11 +31,11 @@ export function getTask(id: number): Task | null {
 /** Ticks or unticks a task and writes the same state into its note. */
 export function setTaskDone(id: number, done: boolean): Task | null {
   const db = getDb()
-  db.transaction(() => {
+  withIndex(() => {
     db.prepare(`UPDATE tasks SET status = ?, completed_at = ? WHERE id = ?`).run(done ? 'done' : 'todo', done ? now() : null, id)
     const task = getTask(id)
     if (task?.note_id != null) checkNoteItem(task.note_id, id, done)
-  })()
+  })
   return getTask(id)
 }
 
@@ -145,7 +145,11 @@ export function saveNoteWithTasks(
   items: NoteTaskItem[],
   base?: NoteBase
 ): { note: Note; ids: number[] | null } | null {
+  // A write that is run again (see withIndex) starts from the rows removed before it.
+  const removedBefore = new Map(removedTasks)
   return withIndex(() => {
+    removedTasks.clear()
+    removedBefore.forEach((task, id) => removedTasks.set(id, task))
     const stored = getNote(noteId)
     if (!stored || stored.deleted_at) return null
     if (base !== undefined && (stored.content !== base.content || (stored.title !== base.title && stored.title !== patch.title))) {
@@ -166,7 +170,8 @@ export function saveNoteWithTasks(
 export function dropBlankTasks(): number {
   const db = getDb()
   let dropped = 0
-  db.transaction(() => {
+  withIndex(() => {
+    dropped = 0
     const rows = db
       .prepare(`SELECT t.id, n.content FROM tasks t JOIN notes n ON n.id = t.note_id WHERE t.title = 'Untitled task'`)
       .all() as Array<{ id: number; content: string }>
@@ -183,7 +188,7 @@ export function dropBlankTasks(): number {
       ftsDelete('task', row.id)
       dropped++
     }
-  })()
+  })
   return dropped
 }
 

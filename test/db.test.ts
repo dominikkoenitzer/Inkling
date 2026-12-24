@@ -984,6 +984,15 @@ describe('a damaged search index', () => {
       })
       const saved = saveNoteWithTasks(added.id, 1, { title: 'Lab plan', content: list }, [{ taskId: null, title: 'Order seed trays', checked: false }])
       expect(saved?.ids).toHaveLength(1)
+      // Decks, and a task ticked on Today, which writes into its note.
+      const { createDeck, removeDeck, renameDeck } = await import('../src/main/repos/flashcards')
+      const { setTaskDone } = await import('../src/main/repos/tasks')
+      const deck = createDeck(1, 'Botany')
+      renameDeck(deck.id, 'Botany terms')
+      const spare = createDeck(1, 'Spare deck')
+      removeDeck(spare.id)
+      expect(setTaskDone(saved!.ids![0], true)?.status).toBe('done')
+      expect(getNote(added.id)?.content).toContain('"checked":true')
       expect(getNote(kept.id)?.title).toBe('Field notes renamed')
       expect(getNote(added.id)).not.toBeNull()
       expect(getNote(gone.id)?.deleted_at).toEqual(expect.any(String))
@@ -992,11 +1001,57 @@ describe('a damaged search index', () => {
       expect(searchQuery('renamed').map((r) => r.source_id)).toEqual([kept.id])
       expect(searchQuery('Lab').map((r) => r.source_id)).toEqual([added.id])
       expect(searchQuery('Shopping')).toEqual([])
+      expect(searchQuery('Botany').map((r) => [r.source_type, r.source_id])).toEqual([['deck', deck.id]])
+      expect(searchQuery('Spare')).toEqual([])
       expect(searchQuery('seed').map((r) => [r.source_type, r.source_id]).sort()).toEqual([['note', added.id], ['task', saved!.ids![0]]])
       expect(starts.at(-1)!.prepare(`SELECT 1 FROM settings WHERE key = 'search_rebuild'`).get()).toBeUndefined()
     } finally {
       quiet.mockRestore()
       for (const raw of starts) if (raw.isOpen) raw.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('a write run again after its search entry failed', () => {
+  it('gives each card line one id and a line back its old task row', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'inkling-index-'))
+    const file = join(dir, 'inkling.db')
+    const { raw, db } = open(file)
+    opening.db = db
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      openDb(dir)
+      raw.exec("INSERT INTO notebooks (id, name, color) VALUES (1, 'Biology', 'teal')")
+      const { createNote } = await import('../src/main/repos/notes')
+      const { saveNoteWithTasks, getTask } = await import('../src/main/repos/tasks')
+      const { syncNoteCards } = await import('../src/main/repos/flashcards')
+      const note = createNote({ notebook_id: 1, title: 'Lab plan', content: '{}' })
+      const item = (taskId: number | null) => ({ taskId, title: 'Order seed trays', checked: false })
+      const [first] = saveNoteWithTasks(note.id, 1, { title: 'Lab plan', content: '{"type":"doc"}' }, [item(null)])!.ids!
+      raw.prepare('UPDATE tasks SET due_date = ? WHERE id = ?').run('2026-12-28', first)
+      saveNoteWithTasks(note.id, 1, { title: 'Lab plan', content: '{"type":"doc"}' }, [])
+      // Every index write fails from here on.
+      const prepare = db.prepare.bind(db)
+      const full = vi.spyOn(db, 'prepare').mockImplementation(((sql: string) => {
+        if (sql.startsWith('INSERT INTO search_index')) throw new Error('database or disk is full')
+        return prepare(sql)
+      }) as typeof db.prepare)
+      try {
+        const back = saveNoteWithTasks(note.id, 1, { title: 'Lab plan', content: '{"type":"doc"}' }, [item(first)])
+        expect(back?.ids).toEqual([first])
+        expect(getTask(first)?.due_date).toBe('2026-12-28')
+        const lines = [
+          { lineId: null, front: 'Xylem', back: 'carries water' },
+          { lineId: null, front: 'Phloem', back: 'carries sugar' }
+        ]
+        expect(syncNoteCards(note.id, 1, 'Lab plan', lines).lineIds).toHaveLength(2)
+      } finally {
+        full.mockRestore()
+      }
+    } finally {
+      quiet.mockRestore()
+      raw.close()
       rmSync(dir, { recursive: true, force: true })
     }
   })
