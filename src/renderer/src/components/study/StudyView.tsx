@@ -268,7 +268,9 @@ function DeckDetail({ deck, onDeleted }: { deck: Deck; onDeleted: () => void }):
   }
   // A closing window or a switch of view sends no blur: the typed name is kept then too.
   const renameRef = useRef(rename)
-  renameRef.current = rename
+  useEffect(() => {
+    renameRef.current = rename
+  })
   useEffect(() => saveOnLeave(() => renameRef.current()), [])
 
   return (
@@ -465,7 +467,9 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
   }
   // A closing window or a switch of view sends no blur: an edit still in the field is saved then too.
   const saveRef = useRef(save)
-  saveRef.current = save
+  useEffect(() => {
+    saveRef.current = save
+  })
   useEffect(() => saveOnLeave(() => saveRef.current()), [])
 
   const field = 'min-w-0 rounded-md px-1.5 py-1 text-sm transition-colors hover:bg-hover focus:bg-raised focus:ring-1 focus:ring-accent'
