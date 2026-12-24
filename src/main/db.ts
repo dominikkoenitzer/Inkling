@@ -93,7 +93,6 @@ CREATE UNIQUE INDEX idx_cards_external ON flashcards(external_id) WHERE external
 // The calendar module's `events` table is not created any more. Existing databases keep
 // their rows; fresh ones have no reason to carry it.
 
-/** Opens the database in `dir` (the userData folder), backs it up and migrates it. */
 /**
  * After an index write failed (see withIndex in repos/search.ts) the index is made again from
  * the notes, tasks and decks, as they are written: live notes, task lines with text, every deck.
@@ -118,6 +117,7 @@ function rebuildSearchIfDue(d: Database.Database): void {
   }).immediate()
 }
 
+/** Opens the database in `dir` (the userData folder), backs it up and migrates it. */
 export function openDb(dir: string): Database.Database {
   fs.mkdirSync(dir, { recursive: true })
   const file = join(dir, 'inkling.db')
@@ -125,7 +125,8 @@ export function openDb(dir: string): Database.Database {
   // run: a new one would rotate every copy of the old one out within five starts.
   const backups = join(dir, 'backups')
   const kept = hasBackups(backups)
-  if (kept && !fs.existsSync(file)) throw new MissingDataError(backups)
+  // An empty file is not opened at all: closing it would remove a write-ahead log beside it.
+  if (kept && (!fs.existsSync(file) || fs.statSync(file).size === 0)) throw new MissingDataError(backups)
   const d = new Database(file)
   const version = d.pragma('user_version', { simple: true }) as number
   // Data from a newer Inkling stays exactly as it is: no journal switch, no backup, no write.
@@ -133,18 +134,22 @@ export function openDb(dir: string): Database.Database {
     d.close()
     throw new NewerDataError()
   }
-  if (kept && version === 0 && !d.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()) {
+  const library = d.prepare(HAS_TABLES).get() !== undefined
+  if (kept && version === 0 && !library) {
     d.close()
     throw new MissingDataError(backups)
   }
   db = d
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
-  // Back up first, so a migration that goes wrong still leaves the file as it was.
-  try {
-    backup(db, dir)
-  } catch (err) {
-    console.error('backup failed', err)
+  // Back up first, so a migration that goes wrong still leaves the file as it was. A file
+  // without tables holds nothing to keep, and its copy would pass for a library.
+  if (library) {
+    try {
+      backup(db, dir)
+    } catch (err) {
+      console.error('backup failed', err)
+    }
   }
   migrate(db)
   try {
@@ -177,12 +182,31 @@ class MissingDataError extends Error {
 }
 
 /** True when the backups folder holds at least one finished copy. */
-function hasBackups(backups: string): boolean {
+const HAS_TABLES = `SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1`
+
+/** Asks a backup copy one question; a copy that cannot be read answers no. */
+function copyHas(path: string, sql: string): boolean {
   try {
-    return fs.readdirSync(backups).some((f) => f.endsWith('.db'))
+    const copy = new Database(path, { readonly: true, fileMustExist: true })
+    try {
+      return copy.prepare(sql).get() !== undefined
+    } finally {
+      copy.close()
+    }
   } catch {
     return false
   }
+}
+
+/** Whether `backups` holds a copy of a library. Only a folder that is not there means none. */
+function hasBackups(backups: string): boolean {
+  let names: string[]
+  try {
+    names = fs.readdirSync(backups)
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== 'ENOENT'
+  }
+  return names.some((f) => f.endsWith('.db') && copyHas(join(backups, f), HAS_TABLES))
 }
 
 /** What the start dialog says when `openDb` throws. */

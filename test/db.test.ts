@@ -7,12 +7,14 @@ import { openSqlite } from './sqlite'
 
 // The migration runs in Electron against better-sqlite3; here against Node's own SQLite.
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
-const opening = vi.hoisted(() => ({ db: {} as object }))
-// `new Database(file)` in openDb hands back the database a test put in `opening`.
+const opening = vi.hoisted(() => ({ db: {} as object | (() => object), Sqlite: null as unknown as new (file: string, o: object) => object }))
+// `new Database(file)` in openDb hands back the database a test put in `opening`, or what its
+// function opens; a backup copy read on its own is opened read-only from disk.
 vi.mock('better-sqlite3', () => ({
   default: class {
-    constructor() {
-      return opening.db
+    constructor(file: string, options?: { readonly?: boolean }) {
+      if (options?.readonly) return new opening.Sqlite(file, { readOnly: true })
+      return typeof opening.db === 'function' ? opening.db() : opening.db
     }
   }
 }))
@@ -20,6 +22,7 @@ vi.mock('better-sqlite3', () => ({
 const { migrate, openDb, settleTheme, startFailure } = await import('../src/main/db')
 
 const open = openSqlite
+opening.Sqlite = DatabaseSync
 
 const columns = (raw: DatabaseSync, table: string): string[] =>
   (raw.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name)
@@ -759,20 +762,109 @@ describe('the startup backup', () => {
       }
     })
 
-    it('still starts a first library when there are no backups', () => {
+    it('still starts a first library when there are no backups, and keeps no copy of the empty file', () => {
       const dir = mkdtempSync(join(tmpdir(), 'inkling-first-'))
       const { raw, db } = open(join(dir, 'inkling.db'))
       opening.db = db
       try {
         openDb(dir)
         expect(version(raw)).toBeGreaterThan(0)
-        expect(kept(dir)).toHaveLength(1)
+        expect(fs.existsSync(join(dir, 'backups')) ? kept(dir) : []).toEqual([])
       } finally {
         raw.close()
         rmSync(dir, { recursive: true, force: true })
       }
     })
+
+    it('starts on the next try after a first start that failed while making the library', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'inkling-first-'))
+      const file = join(dir, 'inkling.db')
+      const starts: DatabaseSync[] = []
+      try {
+        const first = open(file)
+        starts.push(first.raw)
+        const exec = first.raw.exec.bind(first.raw)
+        // The disk is full while the tables are made.
+        opening.db = Object.assign(first.db, {
+          exec: (sql: string) => {
+            if (sql.includes('CREATE TABLE notebooks')) throw new Error('database or disk is full')
+            return exec(sql)
+          }
+        })
+        expect(refused(dir)).toBeInstanceOf(Error)
+        first.raw.close()
+        for (let start = 0; start < 2; start++) {
+          const next = open(file)
+          starts.push(next.raw)
+          opening.db = next.db
+          expect(refused(dir)).toBeUndefined()
+          expect(version(next.raw)).toBeGreaterThan(0)
+          next.raw.close()
+        }
+      } finally {
+        for (const raw of starts) if (raw.isOpen) raw.close()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    it('counts only a copy that holds a library as kept', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'inkling-first-'))
+      mkdirSync(join(dir, 'backups'))
+      const blank = new DatabaseSync(join(dir, 'blank.db'))
+      blank.exec('PRAGMA journal_mode = WAL')
+      blank.prepare('VACUUM INTO ?').run(join(dir, 'backups', 'inkling-2026-10-05T08-00-00.db'))
+      blank.close()
+      writeFileSync(join(dir, 'backups', 'inkling-2026-10-06T08-00-00.db'), 'not a library')
+      const { raw, db } = open(join(dir, 'inkling.db'))
+      opening.db = db
+      try {
+        expect(refused(dir)).toBeUndefined()
+        expect(version(raw)).toBeGreaterThan(0)
+      } finally {
+        raw.close()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    it('does not take a backups folder it cannot read for one without backups', () => {
+      const { dir } = lost()
+      const readdir = fs.readdirSync.bind(fs)
+      const locked = vi.spyOn(fs, 'readdirSync').mockImplementation(((path: string, ...rest: unknown[]) => {
+        if (String(path).endsWith('backups')) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
+        return (readdir as (...a: unknown[]) => unknown)(path, ...rest)
+      }) as typeof fs.readdirSync)
+      opening.db = () => {
+        throw new Error('opened the data file')
+      }
+      try {
+        expect(startFailure(refused(dir))).toMatch(/backups/)
+        expect(fs.existsSync(join(dir, 'inkling.db'))).toBe(false)
+      } finally {
+        locked.mockRestore()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    it('does not open an empty data file, so the log beside it stays', () => {
+      const { dir } = lost()
+      const file = join(dir, 'inkling.db')
+      writeFileSync(file, '')
+      writeFileSync(`${file}-wal`, 'pages not yet in the data file')
+      let opened = false
+      opening.db = () => {
+        opened = true
+        return open(file).db
+      }
+      try {
+        expect(startFailure(refused(dir))).toMatch(/backups/)
+        expect(opened).toBe(false)
+        expect(readFileSync(`${file}-wal`, 'utf8')).toBe('pages not yet in the data file')
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
   })
+
 
   it('still makes its copy while an assistant is writing one', () => {
     const { dir, raw } = folder(false)
