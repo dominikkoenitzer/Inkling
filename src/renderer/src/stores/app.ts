@@ -306,6 +306,9 @@ const trashedHere = new Set<number>()
 /** True while this window deletes the note, and after it did, until an undo brings it back. */
 export const trashedByThisApp = (noteId: number): boolean => deleting.has(noteId) || trashedHere.has(noteId)
 
+/** The note is live again (brought back elsewhere), so a later trash is not this window's. */
+export const seenLive = (noteId: number): void => void trashedHere.delete(noteId)
+
 // A note left completely empty goes once the user moves on and its last edit has landed.
 const showing = (s: AppState): number | null => (s.view === 'notes' ? s.selectedNoteId : null)
 useApp.subscribe((state, prev) => {

@@ -1,4 +1,4 @@
-import { useApp, trackSave, bumpData, trashedByThisApp } from '@/stores/app'
+import { useApp, trackSave, bumpData, trashedByThisApp, seenLive } from '@/stores/app'
 import type { Card, Deck, Note, NoteCardLine, ReviewGrade, SearchResult, Task } from '@shared/types'
 
 const api = window.inkling
@@ -24,12 +24,17 @@ function orLog<T>(call: Promise<T>, message: string): Promise<T | undefined> {
 
 /** Undefined when the note did not load. */
 export function loadNote(noteId: number): Promise<Note | null | undefined> {
-  return orSay(api.notes.get(noteId), 'Could not open the note.')
+  return orSay(api.notes.get(noteId), 'Could not open the note.').then(live)
 }
 
 /** Undefined when the note did not load, for a check the user did not ask for. */
 export function peekNote(noteId: number): Promise<Note | null | undefined> {
-  return orLog(api.notes.get(noteId), 'Could not read the note.')
+  return orLog(api.notes.get(noteId), 'Could not read the note.').then(live)
+}
+
+const live = (note: Note | null | undefined): Note | null | undefined => {
+  if (note && note.deleted_at === null) seenLive(note.id)
+  return note
 }
 
 /** Undefined when the notes did not load. */

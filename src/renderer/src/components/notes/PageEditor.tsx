@@ -7,7 +7,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extensions'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Bold, Italic, Heading1, Heading2, List, ListOrdered, ListChecks, Layers, FileDown, Trash2 } from 'lucide-react'
-import { useApp, bumpData, registerFlush, deleteNote, trashedByThisApp } from '@/stores/app'
+import { useApp, bumpData, registerFlush, deleteNote, trashedByThisApp, seenLive } from '@/stores/app'
 import { extractNoteTaskItems, extractNoteCardLines, oneLine, safeParse } from '@/lib/parse'
 import { keepTrashedNote, loadNote, peekNote, saveFile, saveNote, syncNoteCards } from '@/lib/calls'
 import { tiptapDocToMarkdown } from '@shared/markdown'
@@ -197,6 +197,7 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
           continue
         }
       }
+      seenLive(noteId)
       contentRef.current = saved.content
       baseTitleRef.current = saved.title
       setSavedAt(new Date())

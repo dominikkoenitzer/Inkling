@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const inkling = vi.hoisted(() => {
   const api = {
-    notes: { restore: vi.fn(), remove: vi.fn(async () => undefined) },
+    notes: { restore: vi.fn(), remove: vi.fn(async () => undefined), get: vi.fn() },
     app: {}
   }
   ;(globalThis as unknown as { window: unknown }).window = { inkling: api }
@@ -10,7 +10,7 @@ const inkling = vi.hoisted(() => {
 })
 
 import { useApp, deleteNote } from '../src/renderer/src/stores/app'
-import { keepTrashedNote } from '../src/renderer/src/lib/calls'
+import { keepTrashedNote, loadNote } from '../src/renderer/src/lib/calls'
 
 const note = { id: 4, title: 'Lab plan', content: '{}', deleted_at: null }
 const toast = (): string | undefined => useApp.getState().toast?.message
@@ -42,5 +42,16 @@ describe('a note trashed while it is being written in', () => {
     await expect(keepTrashedNote(7)).resolves.toBe(false)
     expect(inkling.notes.restore).not.toHaveBeenCalled()
     expect(toast()).toBeUndefined()
+  })
+
+  it('keeps the text of a note it deleted once the note was brought back elsewhere and opened here', async () => {
+    await deleteNote(9, 'Reading list')
+    // An assistant brings it back, it is opened and written in here, and the assistant trashes it again.
+    inkling.notes.get.mockResolvedValueOnce({ ...note, id: 9 })
+    await loadNote(9)
+    useApp.setState({ toast: null })
+    inkling.notes.restore.mockResolvedValueOnce({ ...note, id: 9 })
+    await expect(keepTrashedNote(9)).resolves.toBe(true)
+    expect(inkling.notes.restore).toHaveBeenCalledWith(9)
   })
 })
