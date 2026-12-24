@@ -4,6 +4,7 @@ import type Database from 'better-sqlite3'
 import { openSqlite } from './sqlite'
 import type { Card, NoteCardLine } from '../src/shared/types'
 import { DEFAULT_PARAMS } from '../src/shared/fsrs'
+import { extractNoteCardLines } from '../src/shared/noteCards'
 
 let raw: DatabaseSync
 let db: Database.Database
@@ -14,7 +15,7 @@ vi.mock('../src/main/db', async (orig) => ({ ...(await orig<object>()), getDb: (
 
 const { migrate } = await import('../src/main/db')
 const { addCard, dueCards, listCards, listDecks, reviewCard, syncNoteCards, updateCard } = await import('../src/main/repos/flashcards')
-const { purgeExpiredNotes, removeNote, restoreNote } = await import('../src/main/repos/notes')
+const { getNote, purgeExpiredNotes, removeNote, restoreNote } = await import('../src/main/repos/notes')
 const { searchQuery } = await import('../src/main/repos/search')
 
 const NOTE = 7
@@ -39,6 +40,29 @@ function sync(lines: NoteCardLine[]): { deckId: number; lines: NoteCardLine[]; c
 }
 
 describe('syncNoteCards', () => {
+  it('a reworded line keeps its card when the note is read back after a press', () => {
+    const paragraph = (text: string): object => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    raw.prepare('UPDATE notes SET content = ? WHERE id = ?').run(JSON.stringify({ type: 'doc', content: [paragraph('Mitochondria :: powerhouse')] }), NOTE)
+    // The lines as the stored note holds them: the editor's own save of the ids may never land.
+    const fromNote = (): NoteCardLine[] =>
+      extractNoteCardLines(JSON.parse(getNote(NOTE)!.content) as Record<string, unknown>).map(({ lineId, front, back }) => ({ lineId, front, back }))
+    const first = syncNoteCards(NOTE, 1, 'Cells', fromNote())
+    const reviewed = reviewCard(listCards(first.deck.id)[0].id, 'good')
+    // Reworded in the editor: the text changes, the paragraph keeps the attributes it had.
+    const stored = JSON.parse(getNote(NOTE)!.content) as { content: Array<{ content: Array<{ text: string }> }> }
+    stored.content[0].content[0].text = 'Mitochondrion :: powerhouse'
+    raw.prepare('UPDATE notes SET content = ? WHERE id = ?').run(JSON.stringify(stored), NOTE)
+    const again = syncNoteCards(NOTE, 1, 'Cells', fromNote())
+    expect(listCards(again.deck.id)).toMatchObject([{ id: reviewed.id, front: 'Mitochondrion', stability: reviewed.stability }])
+  })
+
+  it('leaves the note alone when its lines are not the ones sent', () => {
+    const content = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Osmosis :: water' }] }] })
+    raw.prepare('UPDATE notes SET content = ? WHERE id = ?').run(content, NOTE)
+    syncNoteCards(NOTE, 1, 'Cells', [line('Osmosis', 'water'), line('Mitochondria', 'powerhouse')])
+    expect(getNote(NOTE)!.content).toBe(content)
+  })
+
   it('creates one deck linked to the note and never a second one', () => {
     const first = sync([line('Osmosis', 'water across a membrane'), line('Mitochondria', 'the powerhouse')])
     const again = sync(first.lines)

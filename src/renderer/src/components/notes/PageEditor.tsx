@@ -350,6 +350,8 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
       say('Write a line like Term :: Definition or {{c1::word}} first.', 3500)
       return
     }
+    // The note holds these lines first, so the sync stamps their ids into it in the same step.
+    await doSave()
     // The note's own deck: made on the first run, updated in place on every later one.
     const synced = await syncNoteCards(
       noteId,

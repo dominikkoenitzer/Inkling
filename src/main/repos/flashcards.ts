@@ -4,6 +4,7 @@ import { ftsDelete, ftsUpsert } from './search'
 import { getSetting } from './settings'
 import { RATINGS, parseParams, schedule } from '@shared/fsrs'
 import { clozeNumbers } from '@shared/cloze'
+import { extractNoteCardLines, stampCardLines } from '@shared/noteCards'
 import type { Card, Deck, NoteCardLine, ReviewGrade } from '@shared/types'
 
 /** A deck made from a note that is in the trash: hidden with the note until it comes back. */
@@ -246,6 +247,26 @@ function applyLine(
 
 /* ---------------------------- Note -> deck bridge --------------------------- */
 
+/** Stamps the line ids into the stored note when it holds the synced lines, in their order. */
+function stampStoredLines(noteId: number, lines: Array<{ front: string; back: string }>, lineIds: number[]): void {
+  const db = getDb()
+  const note = db.prepare(`SELECT content FROM notes WHERE id = ? AND deleted_at IS NULL`).get(noteId) as { content: string } | undefined
+  if (!note) return
+  // A body that cannot be read or walked is left to the editor's own save of the ids.
+  let content: string
+  try {
+    const doc = JSON.parse(note.content) as Record<string, unknown>
+    const stored = extractNoteCardLines(doc)
+    if (stored.length !== lines.length || stored.some((l, i) => l.front !== lines[i].front || l.back !== lines[i].back)) return
+    const perParagraph: number[] = []
+    stored.forEach((l, i) => (perParagraph[l.paragraph] = lineIds[i]))
+    content = JSON.stringify(stampCardLines(doc, perParagraph))
+  } catch {
+    return
+  }
+  if (content !== note.content) db.prepare(`UPDATE notes SET content = ?, updated_at = ? WHERE id = ?`).run(content, now(), noteId)
+}
+
 /**
  * Syncs a note's `Term :: Definition` and cloze lines into the one deck linked to that
  * note, creating it on the first run. Lines are matched to their cards by the id an earlier
@@ -253,7 +274,8 @@ function applyLine(
  * stamped), by its front text. Matched cards are updated in place; new lines get cards;
  * cards whose line is gone are deleted, like the tasks of a deleted checkbox. Cards added
  * to the deck by hand are left alone. Returns the deck and the line ids in `lines` order,
- * for stamping back into the doc.
+ * for stamping back into the doc. When the stored note holds these very lines, it gets the
+ * ids in the same step, so a later save that never lands cannot leave the cards matched by text.
  */
 export function syncNoteCards(
   noteId: number,
@@ -307,6 +329,7 @@ export function syncNoteCards(
       if (taken.has(key)) continue
       for (const c of group) db.prepare(`DELETE FROM flashcards WHERE id = ?`).run(c.id)
     }
+    stampStoredLines(noteId, clean, lineIds)
   }).immediate() // reads before it writes, like syncNoteTasks
   return { deck: getDeck(deckId), lineIds }
 }
