@@ -185,8 +185,8 @@ class MissingDataError extends Error {
 const HAS_TABLES = `SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1`
 const HAS_NOTES = `SELECT 1 FROM notes LIMIT 1`
 
-/** Asks a backup copy one question; a copy that cannot be read answers no. */
-function copyHas(path: string, sql: string): boolean {
+/** Asks a backup copy one question; a copy that cannot be read (damaged, held) answers `unread`. */
+function copyHas(path: string, sql: string, unread: boolean): boolean {
   try {
     const copy = new Database(path, { readonly: true, fileMustExist: true })
     try {
@@ -195,11 +195,14 @@ function copyHas(path: string, sql: string): boolean {
       copy.close()
     }
   } catch {
-    return false
+    return unread
   }
 }
 
-/** Whether `backups` holds a copy of a library. Only a folder that is not there means none. */
+/**
+ * Whether `backups` holds a copy of a library. Only a folder that is not there, or a copy that
+ * opens and has no tables, means none: one that cannot be read may still be the library.
+ */
 function hasBackups(backups: string): boolean {
   let names: string[]
   try {
@@ -207,7 +210,7 @@ function hasBackups(backups: string): boolean {
   } catch (err) {
     return (err as NodeJS.ErrnoException).code !== 'ENOENT'
   }
-  return names.some((f) => f.endsWith('.db') && copyHas(join(backups, f), HAS_TABLES))
+  return names.some((f) => f.endsWith('.db') && copyHas(join(backups, f), HAS_TABLES, true))
 }
 
 /** What the start dialog says when `openDb` throws. */
@@ -569,7 +572,7 @@ function backup(d: Database.Database, dir: string): void {
     .sort()
   // The newest copy with notes in it stays, so a library emptied of its notes cannot turn the
   // last copy that has them out.
-  const noted = [...files].reverse().find((f) => copyHas(join(backupsDir, f), HAS_NOTES))
+  const noted = [...files].reverse().find((f) => copyHas(join(backupsDir, f), HAS_NOTES, false))
   let count = files.length
   const older = files.filter((f) => f !== noted)
   while (count > 5 && older.length > 0) {

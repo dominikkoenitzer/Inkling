@@ -814,7 +814,6 @@ describe('the startup backup', () => {
       blank.exec('PRAGMA journal_mode = WAL')
       blank.prepare('VACUUM INTO ?').run(join(dir, 'backups', 'inkling-2026-10-05T08-00-00.db'))
       blank.close()
-      writeFileSync(join(dir, 'backups', 'inkling-2026-10-06T08-00-00.db'), 'not a library')
       const { raw, db } = open(join(dir, 'inkling.db'))
       opening.db = db
       try {
@@ -822,6 +821,21 @@ describe('the startup backup', () => {
         expect(version(raw)).toBeGreaterThan(0)
       } finally {
         raw.close()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    it('counts a copy it cannot read as kept', () => {
+      const { dir, copy } = lost()
+      // Damaged, or held by another program.
+      writeFileSync(join(dir, 'backups', copy), 'not readable as a library')
+      opening.db = () => {
+        throw new Error('opened the data file')
+      }
+      try {
+        expect(startFailure(refused(dir))).toMatch(/backups/)
+        expect(fs.existsSync(join(dir, 'inkling.db'))).toBe(false)
+      } finally {
         rmSync(dir, { recursive: true, force: true })
       }
     })
