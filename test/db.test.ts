@@ -701,6 +701,79 @@ describe('the startup backup', () => {
     }
   })
 
+  describe('a data file that is gone or empty while backups are kept', () => {
+    /** A folder whose backups hold a library with one note, and no data file of its own yet. */
+    function lost(): { dir: string; copy: string } {
+      const dir = mkdtempSync(join(tmpdir(), 'inkling-lost-'))
+      const made = open(join(dir, 'made.db'))
+      migrate(made.db)
+      made.raw.exec(`INSERT INTO notes (notebook_id, title, content) VALUES (NULL, 'Field notes', '{}')`)
+      mkdirSync(join(dir, 'backups'))
+      const copy = 'inkling-2026-10-05T08-00-00.db'
+      made.raw.prepare('VACUUM INTO ?').run(join(dir, 'backups', copy))
+      made.raw.close()
+      rmSync(join(dir, 'made.db'), { force: true })
+      return { dir, copy }
+    }
+    const refused = (dir: string): unknown => {
+      try {
+        openDb(dir)
+      } catch (err) {
+        return err
+      }
+      return undefined
+    }
+
+    it('starts no new library when the data file is missing', () => {
+      const { dir, copy } = lost()
+      const { raw, db } = open()
+      opening.db = db
+      try {
+        for (let start = 0; start < 5; start++) expect(refused(dir)).toBeInstanceOf(Error)
+        expect(startFailure(refused(dir))).toMatch(/backups/)
+        expect(fs.existsSync(join(dir, 'inkling.db'))).toBe(false)
+        expect(kept(dir)).toEqual([copy])
+      } finally {
+        raw.close()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    it('starts no new library over an empty data file', () => {
+      const { dir, copy } = lost()
+      const file = join(dir, 'inkling.db')
+      writeFileSync(file, '')
+      const starts: DatabaseSync[] = []
+      try {
+        for (let start = 0; start < 5; start++) {
+          const { raw, db } = open(file)
+          starts.push(raw)
+          opening.db = db
+          expect(refused(dir)).toBeInstanceOf(Error)
+        }
+        expect(readFileSync(file)).toHaveLength(0)
+        expect(kept(dir)).toEqual([copy])
+      } finally {
+        for (const raw of starts) if (raw.isOpen) raw.close()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    it('still starts a first library when there are no backups', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'inkling-first-'))
+      const { raw, db } = open(join(dir, 'inkling.db'))
+      opening.db = db
+      try {
+        openDb(dir)
+        expect(version(raw)).toBeGreaterThan(0)
+        expect(kept(dir)).toHaveLength(1)
+      } finally {
+        raw.close()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  })
+
   it('still makes its copy while an assistant is writing one', () => {
     const { dir, raw } = folder(false)
     const busy = 'assistant-2026-10-06T08-00-00.db.4242.partial'

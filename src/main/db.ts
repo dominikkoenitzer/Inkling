@@ -95,11 +95,21 @@ CREATE UNIQUE INDEX idx_cards_external ON flashcards(external_id) WHERE external
 export function openDb(dir: string): Database.Database {
   fs.mkdirSync(dir, { recursive: true })
   const file = join(dir, 'inkling.db')
+  // A data file that is gone or empty while backups are kept is a lost library, not a first
+  // run: a new one would rotate every copy of the old one out within five starts.
+  const backups = join(dir, 'backups')
+  const kept = hasBackups(backups)
+  if (kept && !fs.existsSync(file)) throw new MissingDataError(backups)
   const d = new Database(file)
+  const version = d.pragma('user_version', { simple: true }) as number
   // Data from a newer Inkling stays exactly as it is: no journal switch, no backup, no write.
-  if ((d.pragma('user_version', { simple: true }) as number) > CURRENT_VERSION) {
+  if (version > CURRENT_VERSION) {
     d.close()
     throw new NewerDataError()
+  }
+  if (kept && version === 0 && !d.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()) {
+    d.close()
+    throw new MissingDataError(backups)
   }
   db = d
   db.pragma('journal_mode = WAL')
@@ -128,9 +138,25 @@ class NewerDataError extends Error {
   }
 }
 
+/** The data file is gone or empty while the backups folder still holds copies. */
+class MissingDataError extends Error {
+  constructor(backups: string) {
+    super(`Inkling's data file is missing or empty, so it did not start a new library; your backups are in ${backups}.`)
+  }
+}
+
+/** True when the backups folder holds at least one finished copy. */
+function hasBackups(backups: string): boolean {
+  try {
+    return fs.readdirSync(backups).some((f) => f.endsWith('.db'))
+  } catch {
+    return false
+  }
+}
+
 /** What the start dialog says when `openDb` throws. */
 export function startFailure(err: unknown): string {
-  return err instanceof NewerDataError ? err.message : 'Inkling could not open its data.'
+  return err instanceof NewerDataError || err instanceof MissingDataError ? err.message : 'Inkling could not open its data.'
 }
 
 /** When 0.8.0 shipped (UTC). It reads a missing theme as light; 0.7 read it as dark. */
