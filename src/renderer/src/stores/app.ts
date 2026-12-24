@@ -300,6 +300,11 @@ export const bumpData = (domain: string): void => useData.getState().bump(domain
 let undoable: number[] = []
 // Notes on their way to the trash, which the empty-note cleanup leaves to the delete.
 const deleting = new Set<number>()
+// Notes this window moved to the trash and did not bring back: a late save leaves them there.
+const trashedHere = new Set<number>()
+
+/** True while this window deletes the note, and after it did, until an undo brings it back. */
+export const trashedByThisApp = (noteId: number): boolean => deleting.has(noteId) || trashedHere.has(noteId)
 
 // A note left completely empty goes once the user moves on and its last edit has landed.
 const showing = (s: AppState): number | null => (s.view === 'notes' ? s.selectedNoteId : null)
@@ -334,6 +339,7 @@ export async function deleteNote(noteId: number, title: string | null): Promise<
   } finally {
     deleting.delete(noteId)
   }
+  trashedHere.add(noteId)
   bumpData('notes')
   bumpData('tasks')
   forgetPlace(noteId)
@@ -350,6 +356,7 @@ export async function deleteNote(noteId: number, title: string | null): Promise<
       undoable = []
       Promise.all(ids.map((id) => api.notes.restore(id))).then(
         () => {
+          ids.forEach((id) => trashedHere.delete(id))
           bumpData('notes')
           bumpData('tasks')
           useApp.getState().openNote(ids[ids.length - 1])

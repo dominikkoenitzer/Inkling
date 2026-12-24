@@ -1,4 +1,4 @@
-import { useApp, trackSave } from '@/stores/app'
+import { useApp, trackSave, bumpData, trashedByThisApp } from '@/stores/app'
 import type { Card, Deck, Note, NoteCardLine, ReviewGrade, SearchResult, Task } from '@shared/types'
 
 const api = window.inkling
@@ -60,6 +60,20 @@ export function syncNoteCards(
 /** False when the note was not saved. A delete or a leave still waits for the save either way. */
 export function saveNote(noteId: number, save: Promise<void>): Promise<boolean> {
   return orSay(trackSave(noteId, save).then(() => true), 'Could not save the note.').then((saved) => saved === true)
+}
+
+/**
+ * For a save that found its note in the trash while the note is open and written in: moved
+ * there elsewhere, so it comes back with the text being written, and the user is told. False
+ * when this window deleted it, or when it is gone for good.
+ */
+export async function keepTrashedNote(noteId: number): Promise<boolean> {
+  if (trashedByThisApp(noteId)) return false
+  const note = await orLog(api.notes.restore(noteId), 'Could not bring the note back.')
+  if (!note) return false
+  bumpData('notes')
+  useApp.getState().showToast({ message: 'This note was moved to the trash while you were writing in it, so it was brought back.' })
+  return true
 }
 
 /** How the save dialog ended, or undefined when the call itself failed. */

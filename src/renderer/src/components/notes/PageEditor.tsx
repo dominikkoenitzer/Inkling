@@ -7,9 +7,9 @@ import Highlight from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extensions'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Bold, Italic, Heading1, Heading2, List, ListOrdered, ListChecks, Layers, FileDown, Trash2 } from 'lucide-react'
-import { useApp, bumpData, registerFlush, deleteNote } from '@/stores/app'
+import { useApp, bumpData, registerFlush, deleteNote, trashedByThisApp } from '@/stores/app'
 import { extractNoteTaskItems, extractNoteCardLines, oneLine, safeParse } from '@/lib/parse'
-import { loadNote, peekNote, saveFile, saveNote, syncNoteCards } from '@/lib/calls'
+import { keepTrashedNote, loadNote, peekNote, saveFile, saveNote, syncNoteCards } from '@/lib/calls'
 import { tiptapDocToMarkdown } from '@shared/markdown'
 import { stampTaskIds } from '@shared/noteTasks'
 import { IconBtn, titleFieldCls } from '@/components/ui'
@@ -169,7 +169,10 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
       if (!itemsEqual(items, lastItemsRef.current)) {
         // Rows and note in one step: an assistant's write between the two would be lost.
         const result = await api.notes.saveWithTasks(noteId, notebookId, patch, items, base)
-        if (!result) return // note was deleted out from under us
+        if (!result) {
+          if (await goneUnderUs()) continue
+          return
+        }
         if (!result.ids) {
           takeIn(result.note, schema)
           continue
@@ -185,7 +188,10 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
         saved = result.note
       } else {
         saved = await api.notes.update(noteId, patch, base)
-        if (!saved) return // note was deleted out from under us
+        if (!saved) {
+          if (await goneUnderUs()) continue
+          return
+        }
         if (saved.content !== patch.content || saved.title !== patch.title) {
           takeIn(saved, schema)
           continue
@@ -197,6 +203,17 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
       bumpData('notes')
       return
     }
+  }
+
+  /**
+   * A save found the note in the trash. Moved there elsewhere while it is written in: it comes
+   * back and the save goes again (true). Deleted by this window: nothing more to save. Gone for
+   * good: the save failed, so "Saved" goes down and the text stays on screen.
+   */
+  const goneUnderUs = async (): Promise<boolean> => {
+    if (await keepTrashedNote(noteId)) return true
+    if (trashedByThisApp(noteId)) return false
+    throw new Error('The note is gone.')
   }
 
   /**
