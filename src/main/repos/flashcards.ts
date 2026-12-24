@@ -48,8 +48,8 @@ export function createDeck(notebookId: number, name: string): Deck {
 
 export function renameDeck(id: number, name: string): void {
   withIndex(() => {
-    getDb().prepare(`UPDATE flashcard_decks SET name = ? WHERE id = ?`).run(name, id)
-    ftsUpsert('deck', id, name, '')
+    // A deck deleted meanwhile, by an assistant say, gets no search entry back.
+    if (getDb().prepare(`UPDATE flashcard_decks SET name = ? WHERE id = ?`).run(name, id).changes) ftsUpsert('deck', id, name, '')
   })
 }
 

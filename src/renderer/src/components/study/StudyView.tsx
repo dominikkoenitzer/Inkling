@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Trash2, Plus, ArrowLeft } from 'lucide-react'
 import { useApp, useVersion, bumpData } from '@/stores/app'
-import { addCard, createDeck, loadCards, loadDecks, peekNote, removeCard, removeDeck, renameDeck, updateCard } from '@/lib/calls'
+import { addCard, createDeck, dropEdit, holdEdit, loadCards, loadDecks, peekNote, removeCard, removeDeck, renameDeck, updateCard } from '@/lib/calls'
 import { hasCloze } from '@shared/cloze'
 import { storedTime } from '@shared/day'
 import { dueIn } from '@shared/fsrs'
@@ -263,8 +263,14 @@ function DeckDetail({ deck, onDeleted }: { deck: Deck; onDeleted: () => void }):
     if (renameDropped.current) {
       renameDropped.current = false
       setName(deck.name)
-    } else if (n && n !== deck.name) void renameDeck(deck.id, n).then((done) => (done ? bumpData('decks') : setName(deck.name)))
-    else setName(deck.name)
+      dropEdit('deck', deck.id)
+    } else if (n && n !== deck.name) {
+      void renameDeck(deck.id, n).then((done) => {
+        if (done) return bumpData('decks')
+        setName(deck.name)
+        dropEdit('deck', deck.id)
+      })
+    } else setName(deck.name)
   }
   // A closing window or a switch of view sends no blur: the typed name is kept then too.
   const renameRef = useRef(rename)
@@ -287,7 +293,13 @@ function DeckDetail({ deck, onDeleted }: { deck: Deck; onDeleted: () => void }):
         <textarea
           rows={1}
           value={name}
-          onChange={(e) => setName(oneLine(e.target.value))}
+          onChange={(e) => {
+            const typed = oneLine(e.target.value)
+            const n = typed.trim()
+            setName(typed)
+            if (n && n !== deck.name) holdEdit({ kind: 'deck', id: deck.id, name: n })
+            else dropEdit('deck', deck.id)
+          }}
           onBlur={rename}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
@@ -441,6 +453,15 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
     setBack(card.back)
   }, [card.front, card.back])
 
+  // Same rule as adding a card: a front, and a back unless the front is a cloze.
+  const savable = (f: string, b: string): boolean => !!f && (!!b || hasCloze(f))
+  const typed = (f: string, b: string): void => {
+    dirty.current = true
+    setFront(f)
+    setBack(b)
+    if (savable(f.trim(), b.trim())) holdEdit({ kind: 'card', id: card.id, front: f.trim(), back: b.trim() })
+    else dropEdit('card', card.id)
+  }
   const save = (): void => {
     if (!dirty.current) {
       setFront(card.front)
@@ -450,8 +471,7 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
     dirty.current = false
     const f = front.trim()
     const b = back.trim()
-    // Same rule as adding a card: a front, and a back unless the front is a cloze.
-    if (!f || (!b && !hasCloze(f))) {
+    if (!savable(f, b)) {
       setFront(card.front)
       setBack(card.back)
       return
@@ -462,8 +482,9 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
         // Not saved: the row shows what is stored again.
         setFront(card.front)
         setBack(card.back)
+        dropEdit('card', card.id)
       })
-    }
+    } else dropEdit('card', card.id)
   }
   // A closing window or a switch of view sends no blur: an edit still in the field is saved then too.
   const saveRef = useRef(save)
@@ -480,6 +501,7 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
       (el) => el.blur(),
       (el) => {
         dirty.current = false
+        dropEdit('card', card.id)
         el.blur()
       }
     )
@@ -489,10 +511,7 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
       <input
         className={field}
         value={front}
-        onChange={(e) => {
-          dirty.current = true
-          setFront(e.target.value)
-        }}
+        onChange={(e) => typed(e.target.value, back)}
         onBlur={save}
         onKeyDown={keys}
         aria-label="Front"
@@ -500,10 +519,7 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
       <input
         className={`${field} text-muted`}
         value={back}
-        onChange={(e) => {
-          dirty.current = true
-          setBack(e.target.value)
-        }}
+        onChange={(e) => typed(front, e.target.value)}
         onBlur={save}
         onKeyDown={keys}
         aria-label="Back"

@@ -16,6 +16,9 @@ import type {
 /** What a menu bar item can ask the window to do, the same as its keyboard shortcut. */
 export type AppCommand = 'new-note' | 'today' | 'study' | 'search' | 'settings' | 'shortcuts'
 
+/** An edit still in its field. */
+export type HeldEdit = { kind: 'card'; id: number; front: string; back: string } | { kind: 'deck'; id: number; name: string }
+
 export interface InklingApi {
   notebooks: {
     /** The notebook new notes and decks go into. */
@@ -82,10 +85,15 @@ export interface InklingApi {
     onDataChanged(fn: () => void): () => void
     /** Called when a menu bar item asks for one of the app's commands. Returns the unsubscribe. */
     onCommand(fn: (command: AppCommand) => void): () => void
+    /** Called when the window stays open because an edit could not be saved. Returns the unsubscribe. */
+    onStayedOpen(fn: () => void): () => void
   }
   app: {
     /** Matches the window buttons and background to the theme. */
     setTitlebar(theme: 'light' | 'dark'): Promise<void>
+    /** Leaves what is typed and not saved yet with the main process, in case the app ends before the field saves. */
+    holdEdit(edit: HeldEdit): Promise<void>
+    dropEdit(kind: HeldEdit['kind'], id: number): Promise<void>
     saveFile(defaultName: string, contents: string): Promise<{ saved: boolean; path: string | null; error?: string }>
   }
 }

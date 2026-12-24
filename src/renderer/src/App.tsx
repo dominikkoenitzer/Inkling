@@ -63,6 +63,13 @@ export default function App(): React.JSX.Element {
   // And while it is in front: the main process says when another process has written.
   useEffect(() => api.events.onDataChanged(() => window.dispatchEvent(new Event('inkling:outside-write'))), [])
   useEffect(() => api.events.onCommand(runCommand), [])
+  useEffect(
+    () =>
+      api.events.onStayedOpen(() =>
+        useApp.getState().showToast({ message: 'Inkling could not save your last edit, so it stayed open. Close it again in a moment.' })
+      ),
+    []
+  )
 
   // Cards answered "Again" come due again within minutes: recount every few minutes.
   // The day is checked too: after sleep the midnight timer can land late, with focus never lost.

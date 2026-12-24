@@ -4,6 +4,7 @@ import { dirname, join } from 'path'
 import { randomBytes } from 'crypto'
 import * as repos from './repos'
 import { assistantStatus, connectAssistant, disconnectAssistant, placesFor, setupJson, type AssistantId, type Launch } from './assistants'
+import { dropEdit, holdEdit } from './heldEdits'
 import { CHROME, TITLEBAR_HEIGHT, themeOf } from './window'
 import { RATINGS } from '@shared/fsrs'
 import type { ReviewGrade } from '@shared/types'
@@ -87,12 +88,18 @@ export function registerIpc(): void {
 
   handle('decks.list', repos.listDecks)
   handle('decks.create', repos.createDeck)
-  handle('decks.rename', repos.renameDeck)
+  handle('decks.rename', (id: number, name: string) => {
+    repos.renameDeck(id, name)
+    dropEdit('deck', id)
+  })
   handle('decks.remove', repos.removeDeck)
   handle('decks.cards', repos.listCards)
   handle('decks.dueCards', repos.dueCards)
   handle('decks.addCard', repos.addCard)
-  handle('decks.updateCard', repos.updateCard)
+  handle('decks.updateCard', (id: number, front: string, back: string) => {
+    repos.updateCard(id, front, back)
+    dropEdit('card', id)
+  })
   handle('decks.removeCard', repos.removeCard)
   handle('decks.review', (cardId: number, grade: ReviewGrade) => {
     if (!GRADES.has(grade)) throw new Error(`unknown grade: ${String(grade)}`)
@@ -111,6 +118,9 @@ export function registerIpc(): void {
   handle('assistants.connect', (id: string) => connectAssistant(places(), assistantId(id), mcpLaunch()))
   handle('assistants.disconnect', (id: string) => disconnectAssistant(places(), assistantId(id), mcpLaunch()))
   handle('assistants.copySetup', () => clipboard.writeText(setupJson(mcpLaunch())))
+
+  handle('app.holdEdit', holdEdit)
+  handle('app.dropEdit', dropEdit)
 
   ipcMain.handle('app.setTitlebar', (event, theme: string) => {
     const win = BrowserWindow.fromWebContents(event.sender)

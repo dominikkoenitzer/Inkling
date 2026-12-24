@@ -5,6 +5,7 @@ import fs from 'fs'
 import { pathToFileURL } from 'url'
 import { openDb, startFailure } from './db'
 import { registerIpc } from './ipc'
+import { saveHeldEdits } from './heldEdits'
 import * as repos from './repos'
 import { seedDemo } from './seed'
 import { startMcpHost } from './mcp/host'
@@ -134,6 +135,15 @@ function createMainWindow(): void {
       } else win.hide()
     })
   }
+  // An edit that cannot be saved keeps the window open, with the text still in its field.
+  mainWindow.on('close', (event) => {
+    if (event.defaultPrevented || !mainWindow || saveHeldEdits()) return
+    event.preventDefault()
+    quitting = false
+    mainWindow.webContents.send('app.stayedOpen')
+  })
+  // Signing out or shutting down Windows ends the app here, with no close and no quit.
+  mainWindow.on('session-end', () => void saveHeldEdits())
 
   if (isDev) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] as string)

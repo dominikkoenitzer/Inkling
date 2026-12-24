@@ -1,4 +1,5 @@
 import { useApp, trackSave, bumpData, trashedByThisApp, seenLive } from '@/stores/app'
+import type { HeldEdit } from '@shared/api'
 import type { Card, Deck, Note, NoteCardLine, ReviewGrade, SearchResult, Task } from '@shared/types'
 
 const api = window.inkling
@@ -128,6 +129,16 @@ export function addCard(deckId: number, front: string, back: string): Promise<Ca
 /** True once the edit is saved. */
 export function updateCard(cardId: number, front: string, back: string): Promise<true | undefined> {
   return orSay(api.decks.updateCard(cardId, front, back).then(() => true as const), 'Could not save the card.')
+}
+
+/** Leaves an edit still in its field with the main process, which saves it if the app ends first. */
+export function holdEdit(edit: HeldEdit): void {
+  void orLog(api.app.holdEdit(edit), 'Could not hold the edit.')
+}
+
+/** The field dropped its edit, so nothing is left to save. */
+export function dropEdit(kind: HeldEdit['kind'], id: number): void {
+  void orLog(api.app.dropEdit(kind, id), 'Could not drop the edit.')
 }
 
 /** True once the card is gone. */

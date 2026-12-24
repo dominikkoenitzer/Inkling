@@ -56,6 +56,11 @@ const api: InklingApi = {
       ipcRenderer.on('data.changed', listener)
       return () => void ipcRenderer.removeListener('data.changed', listener)
     },
+    onStayedOpen: (fn) => {
+      const listener = (): void => fn()
+      ipcRenderer.on('app.stayedOpen', listener)
+      return () => void ipcRenderer.removeListener('app.stayedOpen', listener)
+    },
     onCommand: (fn) => {
       const listener = (_event: unknown, command: AppCommand): void => fn(command)
       ipcRenderer.on('app.command', listener)
@@ -66,6 +71,8 @@ const api: InklingApi = {
   },
   app: {
     setTitlebar: invoke('app.setTitlebar'),
+    holdEdit: invoke('app.holdEdit'),
+    dropEdit: invoke('app.dropEdit'),
     saveFile: invoke('app.saveFile')
   }
 }
