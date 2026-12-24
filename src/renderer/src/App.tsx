@@ -15,6 +15,8 @@ import type { AppCommand } from '@shared/api'
 
 const api = window.inkling
 
+const UNSAVED = { card: 'your last change to a card', deck: 'the new deck name', note: 'your last change to this note' }
+
 /** A menu bar command: what its shortcut does, except that it always opens rather than toggles. */
 function runCommand(command: AppCommand): void {
   const app = useApp.getState()
@@ -65,8 +67,10 @@ export default function App(): React.JSX.Element {
   useEffect(() => api.events.onCommand(runCommand), [])
   useEffect(
     () =>
-      api.events.onStayedOpen(() =>
-        useApp.getState().showToast({ message: 'Inkling could not save your last edit, so it stayed open. Close it again in a moment.' })
+      api.events.onStayedOpen((unsaved) =>
+        useApp.getState().showToast({
+          message: `Inkling could not save ${UNSAVED[unsaved]}, so it stayed open. Closing it again tries once more, then closes without it.`
+        })
       ),
     []
   )

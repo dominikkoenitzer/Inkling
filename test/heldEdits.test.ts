@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { openSqlite } from './sqlite'
+import { asEditorDoc } from '../src/shared/noteSchema'
+import { markdownToDoc } from '../src/shared/markdownToDoc'
+import { tiptapDocToMarkdown } from '../src/shared/markdown'
+import { extractNoteTaskItems } from '../src/shared/noteTasks'
 
 const mocks = vi.hoisted(() => ({ handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>() }))
 let raw: DatabaseSync
@@ -17,7 +21,8 @@ vi.mock('../src/main/db', async (orig) => ({ ...(await orig<object>()), getDb: (
 
 const { migrate } = await import('../src/main/db')
 const { registerIpc } = await import('../src/main/ipc')
-const { saveHeldEdits } = await import('../src/main/heldEdits')
+const { saveBeforeClose, saveHeldEdits, windowOpened } = await import('../src/main/heldEdits')
+const { loadSchema } = await import('../src/main/drafts')
 const { addCard, createDeck, listCards, listDecks, removeCard, removeDeck } = await import('../src/main/repos/flashcards')
 const { getNote, removeNote, updateNote } = await import('../src/main/repos/notes')
 const { openTasks } = await import('../src/main/repos/tasks')
@@ -31,6 +36,7 @@ const name = (id: number, to: string): object => ({ kind: 'deck', id, name: to }
 let deck: number
 beforeEach(() => {
   busy = null
+  windowOpened()
   ;({ raw, db } = openSqlite())
   migrate(db)
   raw.exec(`INSERT INTO notebooks (id, name, color) VALUES (1, 'Biology', 'teal')`)
@@ -158,10 +164,10 @@ describe('a note still being typed when the app ends', () => {
     updateNote(id, { content: doc('assistant') })
     expect(saveHeldEdits()).toBe(true)
     expect(text(id)).toEqual(['assistant'])
-    typed('alpha bravo', 'end')
-    call('notes.update', id, { title: 'Lab typed', content: doc('alpha bravo', 'end') }, { title: 'Lab', content: start })
+    typed('alpha bravo charlie', 'end')
+    call('notes.update', id, { title: 'Lab typed', content: doc('alpha bravo charlie', 'end') }, { title: 'Lab', content: start })
     saveHeldEdits()
-    expect(text(id)).toContain('alpha bravo')
+    expect(text(id)).toEqual(['alpha bravo charlie', 'assistant'])
   })
 
   it('is merged with what an assistant wrote meanwhile', () => {
@@ -203,5 +209,144 @@ describe('a note still being typed when the app ends', () => {
     typed('alpha bravo', 'end')
     expect(saveHeldEdits()).toBe(true)
     expect(text(id)[0]).toBe('alpha bravo')
+  })
+})
+
+/** Notes the way the editor writes them, and the way an assistant does: no empty attributes, keys in another order. */
+describe('a note typed in while saves and an assistant are at work', () => {
+  const asPage = (md: string): string => JSON.stringify(asEditorDoc(markdownToDoc(md)))
+  const asAssistant = (md: string): string => JSON.stringify(markdownToDoc(md))
+  const stored = (): string => tiptapDocToMarkdown(JSON.parse(getNote(id)!.content) as Record<string, unknown>).trim()
+  const version = (content: string): object => ({ title: 'Lab', content })
+  const hold = (content: string, base: string): unknown => call('app.holdEdit', { kind: 'note', id, title: 'Lab', content, base: version(base) })
+  const save = (content: string, base: string): unknown => call('notes.update', id, version(content), version(base))
+  const saveTodos = (content: string, base: string): unknown =>
+    call('notes.saveWithTasks', id, 1, version(content), extractNoteTaskItems(JSON.parse(content) as Record<string, unknown>), version(base))
+  const create = (content: string): void => {
+    id = (call('notes.create', { notebook_id: 1, title: 'Lab', content }) as { id: number }).id
+  }
+  let id: number
+  beforeEach(() => loadSchema())
+
+  it.each([
+    ['a line typed on', 'hello', 'hello wor', 'hello world'],
+    ['a new line typed on', 'hello', 'hello\n\nnew li', 'hello\n\nnew line'],
+    ['a line taken out and put back', 'one\n\ntwo\n\nthree', 'one\n\nthree', 'one\n\ntwo\n\nthree'],
+    ['a new to-do typed on', 'x', 'x\n\n- [ ] buy', 'x\n\n- [ ] buy milk'],
+    ['a second to-do after the first', 'x', 'x\n\n- [ ] buy milk', 'x\n\n- [ ] buy milk\n- [ ] eggs']
+  ])('takes its own save for no change from outside: %s', (_name, start, sent, end) => {
+    create(asPage(start))
+    saveTodos(asPage(sent), asPage(start))
+    // Typed before the reply, so it still names the version before the save.
+    hold(asPage(end), asPage(start))
+    expect(saveHeldEdits()).toBe(true)
+    expect(stored()).toBe(end)
+    expect(openTasks()).toHaveLength((end.match(/\[ \]/g) ?? []).length)
+  })
+
+  it('keeps the due date a to-do got after its first save', () => {
+    create(asPage('x'))
+    saveTodos(asPage('- [ ] buy'), asPage('x'))
+    raw.exec(`UPDATE tasks SET due_date = '2030-01-01'`)
+    hold(asPage('- [ ] buy milk'), asPage('x'))
+    saveHeldEdits()
+    expect(openTasks().map((t) => [t.title, t.due_date])).toEqual([['buy milk', '2030-01-01']])
+  })
+
+  it('merges an assistant that wrote after its own save', () => {
+    create(asPage('hello\n\nend'))
+    save(asPage('hello wor\n\nend'), asPage('hello\n\nend'))
+    updateNote(id, { content: asAssistant('hello wor\n\nend\n\nfrom outside') })
+    hold(asPage('hello world\n\nend'), asPage('hello\n\nend'))
+    saveHeldEdits()
+    expect(stored()).toBe('hello world\n\nend\n\nfrom outside')
+  })
+
+  it('starts from the version before its last save again when that is set back', () => {
+    create(asPage('one'))
+    save(asPage('one\n\ntwo'), asPage('one'))
+    updateNote(id, { content: asPage('one') })
+    call('notes.get', id)
+    hold(asPage('one\n\nthree'), asPage('one'))
+    saveHeldEdits()
+    expect(stored()).toBe('one\n\nthree')
+  })
+
+  it('keeps the card ids stamped while a line is typed on', () => {
+    create(asPage('Cell :: a unit'))
+    call('notes.syncCards', id, 1, 'Lab', [{ lineId: null, front: 'Cell', back: 'a unit' }])
+    hold(asPage('Cell :: a unit of life'), asPage('Cell :: a unit'))
+    saveHeldEdits()
+    expect(stored()).toBe('Cell :: a unit of life')
+    expect(getNote(id)!.content).toMatch(/"cardLine":\d+/)
+  })
+
+  it.each([
+    ['bold off', 'a **bold** line', 'a bold line'],
+    ['a link off', 'see [site](https://a.b) now', 'see site now'],
+    ['a link beside bold', 'see [site](https://a.b) now', 'see [site](https://a.b) **right** now'],
+    ['a list item with a link', '1. see [s](https://a.b)\n2. two', '1. see [s](https://a.b) and **more**\n2. two'],
+    ['a list starting at 3', '3. one\n4. two', '3. one\n4. two changed'],
+    ['a quote with bold', '> a **b** c', '> a b c'],
+    ['a highlight', '==h== z', '==h== zz'],
+    ['a heading', '# Head', '# Head two'],
+    ['code', '```\nx\n```', '```\ny\n```'],
+    ['a ticked to-do', '- [ ] one', '- [x] one'],
+    ['a list taken out', '1. one\n2. two', ''],
+    ['a bold line taken out', 'a **bold** line', '']
+  ])('reads an assistant block it never touched as untouched: %s', (_name, from, to) => {
+    const start = asAssistant(`${from}\n\nlast`)
+    create(start)
+    hold(JSON.stringify(asEditorDoc(markdownToDoc(`${from}\n\nlast\n\ntyped`))), start)
+    updateNote(id, { content: asAssistant(to ? `${to}\n\nlast` : 'last') })
+    saveHeldEdits()
+    expect(stored()).toBe(to ? `${to}\n\nlast\n\ntyped` : 'last\n\ntyped')
+  })
+
+  it('takes no late save from a page that is closing', () => {
+    create(asPage('x'))
+    hold(asPage('x\n\n- [ ] buy milk'), asPage('x'))
+    expect(saveBeforeClose()).toBeNull()
+    saveTodos(asPage('x\n\n- [ ] buy milk'), asPage('x'))
+    save(asPage('late'), asPage('x'))
+    expect(stored()).toBe('x\n\n- [ ] buy milk')
+    expect(openTasks()).toHaveLength(1)
+  })
+
+  it('is held again after a save that landed on a note deleted here and restored elsewhere', () => {
+    create(asPage('one'))
+    call('notes.remove', id)
+    raw.prepare('UPDATE notes SET deleted_at = NULL WHERE id = ?').run(id)
+    save(asPage('one two'), asPage('one'))
+    hold(asPage('one two three'), asPage('one two'))
+    saveHeldEdits()
+    expect(stored()).toBe('one two three')
+  })
+})
+
+describe('a window closing on an edit that cannot be saved', () => {
+  it('stays open once, says what it was, and has the note wait with it', () => {
+    const { id } = addCard(deck, 'one', 'back')
+    const note = (call('notes.create', { notebook_id: 1, title: 'Lab', content: '{}' }) as { id: number }).id
+    call('app.holdEdit', { kind: 'note', id: note, title: 'Lab typed', content: '{}', base: { title: 'Lab', content: '{}' } })
+    call('app.holdEdit', card(id, 'one typed'))
+    busy = 'flashcards'
+    expect(saveBeforeClose()).toBe('card')
+    expect(getNote(note)!.title).toBe('Lab')
+    busy = null
+    expect(saveBeforeClose()).toBeNull()
+    expect(getNote(note)!.title).toBe('Lab typed')
+    expect(fronts()).toEqual(['one typed'])
+  })
+
+  it('goes at the second close in a row, and stays open again after more typing', () => {
+    const { id } = addCard(deck, 'one', 'back')
+    busy = 'flashcards'
+    call('app.holdEdit', card(id, 'one t'))
+    expect(saveBeforeClose()).toBe('card')
+    call('app.holdEdit', card(id, 'one typed'))
+    expect(saveBeforeClose()).toBe('card')
+    expect(saveBeforeClose()).toBeNull()
+    expect(fronts()).toEqual(['one'])
   })
 })

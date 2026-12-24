@@ -2,15 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { useEditor, EditorContent, type Editor } from '@tiptap/react'
 import { Extension } from '@tiptap/core'
 import type { Node as PMNode, Schema } from '@tiptap/pm/model'
-import StarterKit from '@tiptap/starter-kit'
-import Highlight from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extensions'
-import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Bold, Italic, Heading1, Heading2, List, ListOrdered, ListChecks, Layers, FileDown, Trash2 } from 'lucide-react'
 import { useApp, bumpData, registerFlush, deleteNote, trashedByThisApp, seenLive } from '@/stores/app'
 import { extractNoteTaskItems, extractNoteCardLines, oneLine, safeParse } from '@/lib/parse'
 import { holdEdit, keepTrashedNote, loadNote, peekNote, saveFile, saveNote, syncNoteCards } from '@/lib/calls'
 import { tiptapDocToMarkdown } from '@shared/markdown'
+import { asEditorDoc, noteExtensions } from '@shared/noteSchema'
 import { stampTaskIds } from '@shared/noteTasks'
 import { IconBtn, titleFieldCls } from '@/components/ui'
 import { saveDelay } from '@/lib/saveDelay'
@@ -21,51 +19,6 @@ import { mergeDocs, mergeTitle, replaceChanged, type DocJson } from '@/lib/merge
 import type { Note, NoteTaskItem } from '@shared/types'
 
 const api = window.inkling
-
-/** TaskItem carrying the linked task row's id, so a note's checkboxes are its tasks. */
-const LinkedTaskItem = TaskItem.extend({
-  addAttributes() {
-    return {
-      ...this.parent?.(),
-      taskId: {
-        default: null,
-        // A new line made by Enter is a new task, not a second copy of this one.
-        keepOnSplit: false,
-        parseHTML: (el) => {
-          const v = (el as HTMLElement).getAttribute('data-task-id')
-          return v ? Number(v) : null
-        },
-        renderHTML: (attrs) => (attrs.taskId ? { 'data-task-id': String(attrs.taskId) } : {})
-      }
-    }
-  }
-})
-
-/**
- * Paragraphs carry the id of the card line an earlier sync made them, so a reworded line
- * updates its own cards. Not copied onto the next paragraph when Enter splits one.
- */
-const CardLineId = Extension.create({
-  name: 'cardLineId',
-  addGlobalAttributes() {
-    return [
-      {
-        types: ['paragraph'],
-        attributes: {
-          cardLine: {
-            default: null,
-            keepOnSplit: false,
-            parseHTML: (el) => {
-              const v = el.getAttribute('data-card-line')
-              return v ? Number(v) : null
-            },
-            renderHTML: (attrs) => (attrs.cardLine ? { 'data-card-line': String(attrs.cardLine) } : {})
-          }
-        }
-      }
-    ]
-  }
-})
 
 /** Ctrl+Enter ticks or unticks the to-do the cursor is in; anywhere else the key works as before. */
 const ToggleTodo = Extension.create({
@@ -110,13 +63,8 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
     // Read-only until the note has loaded, so nothing typed early is overwritten.
     editable: false,
     extensions: [
-      // StarterKit v3 bundles Underline and Link; configure them here rather than registering twice.
-      StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: true } }),
-      Highlight,
+      ...noteExtensions,
       Placeholder.configure({ placeholder: 'Start writing. Type # for a heading, [ ] for a to-do.' }),
-      TaskList,
-      LinkedTaskItem.configure({ nested: true }),
-      CardLineId,
       ToggleTodo
     ],
     onUpdate: () => {
@@ -232,14 +180,7 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
    */
   const takeIn = (stored: Note, schema: Schema): void => {
     // Both read through the editor's schema, so a node written elsewhere compares like its own.
-    const asEditorJson = (content: string): DocJson => {
-      const doc = safeParse(content)
-      try {
-        return schema.nodeFromJSON(doc).toJSON() as DocJson
-      } catch {
-        return doc as DocJson
-      }
-    }
+    const asEditorJson = (content: string): DocJson => asEditorDoc(safeParse(content) as DocJson)
     const merged = mergeDocs(asEditorJson(contentRef.current ?? ''), readDoc() as DocJson, asEditorJson(stored.content))
     if (editor && !editor.isDestroyed) {
       const tr = replaceChanged(editor.state, schema.nodeFromJSON(merged))

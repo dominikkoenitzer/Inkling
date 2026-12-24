@@ -57,7 +57,7 @@ const api: InklingApi = {
       return () => void ipcRenderer.removeListener('data.changed', listener)
     },
     onStayedOpen: (fn) => {
-      const listener = (): void => fn()
+      const listener = (_event: unknown, unsaved: Parameters<typeof fn>[0]): void => fn(unsaved)
       ipcRenderer.on('app.stayedOpen', listener)
       return () => void ipcRenderer.removeListener('app.stayedOpen', listener)
     },

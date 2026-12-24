@@ -4,7 +4,7 @@ import { dirname, join } from 'path'
 import { randomBytes } from 'crypto'
 import * as repos from './repos'
 import { assistantStatus, connectAssistant, disconnectAssistant, placesFor, setupJson, type AssistantId, type Launch } from './assistants'
-import { dropEdit, holdEdit, noteLive, noteRemovedHere } from './heldEdits'
+import { dropEdit, holdEdit, noteLive, noteRead, noteRemovedHere, noteSaved, noteStamped, windowGone } from './heldEdits'
 import { CHROME, TITLEBAR_HEIGHT, themeOf } from './window'
 import { RATINGS } from '@shared/fsrs'
 import type { NoteBase, ReviewGrade } from '@shared/types'
@@ -70,6 +70,9 @@ function handle(channel: string, fn: Handler): void {
   ipcMain.handle(channel, (_event, ...args) => (fn as (...a: unknown[]) => unknown)(...args))
 }
 
+/** For a page already closing, which waits for no reply. */
+const unanswered = new Promise<never>(() => undefined)
+
 export function registerIpc(): void {
   handle('notebooks.home', repos.homeNotebookId)
 
@@ -77,13 +80,16 @@ export function registerIpc(): void {
   handle('notes.get', (id: number) => {
     const note = repos.getNote(id)
     if (note && !note.deleted_at) noteLive(id)
+    if (note) noteRead(note)
     return note
   })
   handle('notes.create', repos.createNote)
   handle('notes.update', (id: number, patch: Partial<NoteBase>, base?: NoteBase) => {
+    if (windowGone()) return unanswered
     const note = repos.updateNote(id, patch, base)
     // Another version came back: the save did not land, and the page merges and sends it again.
-    if (note && note.content === patch.content && note.title === patch.title) dropEdit('note', id)
+    if (note && note.content === patch.content && note.title === patch.title) noteSaved(note, note, base)
+    else if (note) noteRead(note)
     return note
   })
   handle('notes.remove', (id: number) => {
@@ -96,11 +102,20 @@ export function registerIpc(): void {
   })
   handle('notes.dropIfEmpty', repos.dropIfEmpty)
   handle('notes.saveWithTasks', (...args: Parameters<typeof repos.saveNoteWithTasks>) => {
+    if (windowGone()) return unanswered
+    const [, , patch, , base] = args
     const saved = repos.saveNoteWithTasks(...args)
-    if (saved?.ids) dropEdit('note', args[0])
+    if (saved?.ids) noteSaved(saved.note, patch, base)
+    else if (saved) noteRead(saved.note)
     return saved
   })
-  handle('notes.syncCards', repos.syncNoteCards)
+  handle('notes.syncCards', (...args: Parameters<typeof repos.syncNoteCards>) => {
+    const before = repos.getNote(args[0])
+    const synced = repos.syncNoteCards(...args)
+    const after = repos.getNote(args[0])
+    if (before && after && after.content !== before.content) noteStamped(before, after)
+    return synced
+  })
 
   handle('tasks.open', repos.openTasks)
   handle('tasks.setDone', repos.setTaskDone)

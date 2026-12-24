@@ -89,7 +89,7 @@ export interface InklingApi {
     /** Called when a menu bar item asks for one of the app's commands. Returns the unsubscribe. */
     onCommand(fn: (command: AppCommand) => void): () => void
     /** Called when the window stays open because an edit could not be saved. Returns the unsubscribe. */
-    onStayedOpen(fn: () => void): () => void
+    onStayedOpen(fn: (unsaved: HeldEdit['kind']) => void): () => void
   }
   app: {
     /** Matches the window buttons and background to the theme. */

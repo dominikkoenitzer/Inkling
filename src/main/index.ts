@@ -5,7 +5,8 @@ import fs from 'fs'
 import { pathToFileURL } from 'url'
 import { openDb, startFailure } from './db'
 import { registerIpc } from './ipc'
-import { saveHeldEdits } from './heldEdits'
+import { loadSchema } from './drafts'
+import { saveBeforeClose, saveHeldEdits, windowEnds, windowOpened } from './heldEdits'
 import * as repos from './repos'
 import { seedDemo } from './seed'
 import { startMcpHost } from './mcp/host'
@@ -108,6 +109,8 @@ function createMainWindow(): void {
     }
   })
 
+  windowOpened()
+  mainWindow.on('ready-to-show', () => void loadSchema().catch((err) => console.error('loading the note schema failed', err)))
   mainWindow.on('ready-to-show', () => (shotPath ? mainWindow?.showInactive() : mainWindow?.show()))
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     openExternalLink(url)
@@ -135,17 +138,22 @@ function createMainWindow(): void {
       } else win.hide()
     })
   }
-  // An edit that cannot be saved keeps the window open, with the text still in its field.
+  // An edit that cannot be saved keeps the window open once, with the text still in its field.
   mainWindow.on('close', (event) => {
-    if (event.defaultPrevented || !mainWindow || saveHeldEdits()) return
+    if (event.defaultPrevented || !mainWindow) return
+    const unsaved = saveBeforeClose()
+    if (!unsaved) return
     event.preventDefault()
     quitting = false
     // A minimised window can be closed from the taskbar, where the message would not be seen.
     showMainWindow()
-    mainWindow.webContents.send('app.stayedOpen')
+    mainWindow.webContents.send('app.stayedOpen', unsaved)
   })
   // Signing out or shutting down Windows ends the app here, with no close and no quit.
-  mainWindow.on('session-end', () => void saveHeldEdits())
+  mainWindow.on('session-end', () => {
+    saveHeldEdits()
+    windowEnds()
+  })
 
   if (isDev) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] as string)

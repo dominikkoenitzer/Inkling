@@ -1,11 +1,9 @@
 import { getDb } from '../db'
 import { now } from './dates'
 import { homeNotebookId } from './notebooks'
-import { createNote, getNote, restoreNote, trashAgain, updateNote } from './notes'
+import { createNote, getNote, updateNote } from './notes'
 import { ftsDelete, ftsUpsert, tiptapToText, withIndex } from './search'
 import { extractNoteTaskItems, stampTaskIds } from '@shared/noteTasks'
-import { mergeDocs, mergeTitle, type DocJson } from '@shared/mergeDoc'
-import type { HeldNote } from '@shared/api'
 import type { Note, NoteBase, NoteTaskItem, OpenTask, Task } from '@shared/types'
 
 // A task is a checkbox line in a note. The rows here mirror those lines for Today and search.
@@ -161,44 +159,6 @@ export function saveNoteWithTasks(
     const content = JSON.stringify(stampTaskIds(JSON.parse(patch.content) as Record<string, unknown>, ids))
     const note = updateNote(noteId, { ...patch, content })
     return note && { note, ids }
-  }, true)
-}
-
-const parseDoc = (content: string): DocJson => {
-  try {
-    const doc: unknown = JSON.parse(content)
-    if (doc && typeof doc === 'object' && !Array.isArray(doc)) return doc as DocJson
-  } catch {
-    // not JSON
-  }
-  return { type: 'doc', content: [] }
-}
-
-/** Without the empty attributes the editor writes and an assistant's blocks lack, so the two compare alike. */
-const plain = (n: DocJson): DocJson => {
-  const attrs = Object.entries(n.attrs ?? {}).filter(([, v]) => v !== null)
-  const { attrs: _, content, ...rest } = n
-  return { ...rest, ...(attrs.length ? { attrs: Object.fromEntries(attrs) } : {}), ...(content ? { content: content.map(plain) } : {}) }
-}
-
-/**
- * Writes a note as it was being typed when the app ends, with no page left to ask. Changed by an
- * assistant meanwhile, it is merged. Moved to the trash meanwhile, it comes back when it was typed
- * in after that (`typedAt`); else the text is kept in it there. A note gone for good stays gone.
- */
-export function saveDraft(draft: Omit<HeldNote, 'kind'>, typedAt: number): void {
-  withIndex(() => {
-    const stored = getNote(draft.id)
-    if (!stored) return
-    let { title, content } = draft
-    if (stored.content !== draft.base.content && stored.content !== content) {
-      content = JSON.stringify(mergeDocs(plain(parseDoc(draft.base.content)), plain(parseDoc(content)), plain(parseDoc(stored.content))))
-    }
-    title = mergeTitle(draft.base.title, title, stored.title)
-    if (content === stored.content && (title ?? '') === (stored.title ?? '')) return
-    if (stored.deleted_at) restoreNote(draft.id)
-    saveNoteWithTasks(draft.id, stored.notebook_id, { title, content }, extractNoteTaskItems(JSON.parse(content) as Record<string, unknown>))
-    if (stored.deleted_at && typedAt <= Date.parse(stored.deleted_at)) trashAgain(draft.id, stored.deleted_at)
   }, true)
 }
 
