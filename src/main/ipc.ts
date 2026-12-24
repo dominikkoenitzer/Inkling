@@ -1,10 +1,34 @@
 import { app, clipboard, ipcMain, BrowserWindow, dialog, nativeTheme } from 'electron'
 import fs from 'fs'
+import { basename, dirname, join } from 'path'
+import { randomBytes } from 'crypto'
 import * as repos from './repos'
 import { assistantStatus, connectAssistant, disconnectAssistant, placesFor, setupJson, type AssistantId, type Launch } from './assistants'
 import { CHROME, TITLEBAR_HEIGHT, themeOf } from './window'
 import { RATINGS } from '@shared/fsrs'
 import type { ReviewGrade } from '@shared/types'
+
+/**
+ * Writes a file through a hidden copy beside it, on disk before it takes the file's place, so a
+ * full disk or a power cut in the write leaves the earlier file as it was.
+ */
+function writeBeside(target: string, contents: string): void {
+  const temp = join(dirname(target), `.${basename(target)}.${randomBytes(6).toString('hex')}.tmp`)
+  try {
+    const fd = fs.openSync(temp, 'wx')
+    try {
+      const bytes = Buffer.from(contents, 'utf8')
+      for (let at = 0; at < bytes.length; ) at += fs.writeSync(fd, bytes, at, bytes.length - at)
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+    fs.renameSync(temp, target)
+  } catch (err) {
+    fs.rmSync(temp, { force: true })
+    throw err
+  }
+}
 
 /** The only setting the renderer writes and the values it may take; the rest are read-only from there. */
 const WRITABLE_SETTINGS = new Map([['theme', new Set(['light', 'dark'])]])
@@ -100,7 +124,7 @@ export function registerIpc(): void {
     })
     if (result.canceled || !result.filePath) return { saved: false, path: null }
     try {
-      fs.writeFileSync(result.filePath, contents, 'utf8')
+      writeBeside(result.filePath, contents)
       return { saved: true, path: result.filePath }
     } catch (err) {
       console.error('saveFile failed', err)

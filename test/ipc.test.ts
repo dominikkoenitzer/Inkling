@@ -1,16 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import fs, { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 /** The IPC handlers, called the way the renderer calls them, over mocked repos. */
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   setSetting: vi.fn(),
-  reviewCard: vi.fn()
+  reviewCard: vi.fn(),
+  showSaveDialog: vi.fn()
 }))
 
 vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => void mocks.handlers.set(channel, fn) },
   BrowserWindow: { fromWebContents: vi.fn() },
-  dialog: {}
+  dialog: { showSaveDialog: mocks.showSaveDialog }
 }))
 vi.mock('better-sqlite3', () => ({ default: class {} }))
 vi.mock('../src/main/repos', async (orig) => ({ ...(await orig<object>()), setSetting: mocks.setSetting, reviewCard: mocks.reviewCard }))
@@ -23,6 +27,39 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.handlers.clear()
   registerIpc()
+})
+
+describe('app.saveFile', () => {
+  it('writes an export beside the target and renames it into place', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'inkling-export-'))
+    const target = join(dir, 'out.md')
+    writeFileSync(target, 'text kept from an earlier export')
+    mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target })
+    // The disk fills up halfway through the write, whichever way the file is written.
+    const half = (fd: unknown): never => {
+      if (typeof fd === 'string') writeFileSync(fd, 'half')
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+    }
+    const whole = vi.spyOn(fs, 'writeFileSync').mockImplementation((file) => half(file))
+    const part = vi.spyOn(fs, 'writeSync').mockImplementation((fd) => half(fd))
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      await expect(call('app.saveFile', 'out.md', '# New')).resolves.toMatchObject({ saved: false })
+      whole.mockRestore()
+      expect(readFileSync(target, 'utf8')).toBe('text kept from an earlier export')
+      expect(readdirSync(dir)).toEqual(['out.md'])
+      mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target })
+      part.mockRestore()
+      await expect(call('app.saveFile', 'out.md', '# New')).resolves.toEqual({ saved: true, path: target })
+      expect(readFileSync(target, 'utf8')).toBe('# New')
+      expect(readdirSync(dir)).toEqual(['out.md'])
+    } finally {
+      whole.mockRestore()
+      part.mockRestore()
+      quiet.mockRestore()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('settings.set', () => {
