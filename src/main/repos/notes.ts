@@ -123,6 +123,14 @@ export function removeNote(id: number): void {
   })
 }
 
+/** Back to the trash it was only taken from for a write, with its days there unchanged. */
+export function trashAgain(id: number, since: string): void {
+  together(() => {
+    getDb().prepare(`UPDATE notes SET deleted_at = ? WHERE id = ?`).run(since, id)
+    ftsDelete('note', id)
+  })
+}
+
 export function restoreNote(id: number): Note | null {
   return together(() => {
     getDb().prepare(`UPDATE notes SET deleted_at = NULL WHERE id = ?`).run(id)

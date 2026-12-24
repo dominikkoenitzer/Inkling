@@ -4,10 +4,10 @@ import { dirname, join } from 'path'
 import { randomBytes } from 'crypto'
 import * as repos from './repos'
 import { assistantStatus, connectAssistant, disconnectAssistant, placesFor, setupJson, type AssistantId, type Launch } from './assistants'
-import { dropEdit, holdEdit } from './heldEdits'
+import { dropEdit, holdEdit, noteLive, noteRemovedHere } from './heldEdits'
 import { CHROME, TITLEBAR_HEIGHT, themeOf } from './window'
 import { RATINGS } from '@shared/fsrs'
-import type { ReviewGrade } from '@shared/types'
+import type { NoteBase, ReviewGrade } from '@shared/types'
 
 /**
  * Writes a file through a hidden copy beside it, on disk before it takes the file's place, so a
@@ -74,13 +74,32 @@ export function registerIpc(): void {
   handle('notebooks.home', repos.homeNotebookId)
 
   handle('notes.list', repos.listNotes)
-  handle('notes.get', repos.getNote)
+  handle('notes.get', (id: number) => {
+    const note = repos.getNote(id)
+    if (note && !note.deleted_at) noteLive(id)
+    return note
+  })
   handle('notes.create', repos.createNote)
-  handle('notes.update', repos.updateNote)
-  handle('notes.remove', repos.removeNote)
-  handle('notes.restore', repos.restoreNote)
+  handle('notes.update', (id: number, patch: Partial<NoteBase>, base?: NoteBase) => {
+    const note = repos.updateNote(id, patch, base)
+    // Another version came back: the save did not land, and the page merges and sends it again.
+    if (note && note.content === patch.content && note.title === patch.title) dropEdit('note', id)
+    return note
+  })
+  handle('notes.remove', (id: number) => {
+    repos.removeNote(id)
+    noteRemovedHere(id)
+  })
+  handle('notes.restore', (id: number) => {
+    noteLive(id)
+    return repos.restoreNote(id)
+  })
   handle('notes.dropIfEmpty', repos.dropIfEmpty)
-  handle('notes.saveWithTasks', repos.saveNoteWithTasks)
+  handle('notes.saveWithTasks', (...args: Parameters<typeof repos.saveNoteWithTasks>) => {
+    const saved = repos.saveNoteWithTasks(...args)
+    if (saved?.ids) dropEdit('note', args[0])
+    return saved
+  })
   handle('notes.syncCards', repos.syncNoteCards)
 
   handle('tasks.open', repos.openTasks)

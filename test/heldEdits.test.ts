@@ -19,6 +19,8 @@ const { migrate } = await import('../src/main/db')
 const { registerIpc } = await import('../src/main/ipc')
 const { saveHeldEdits } = await import('../src/main/heldEdits')
 const { addCard, createDeck, listCards, listDecks, removeCard, removeDeck } = await import('../src/main/repos/flashcards')
+const { getNote, removeNote, updateNote } = await import('../src/main/repos/notes')
+const { openTasks } = await import('../src/main/repos/tasks')
 const { searchQuery } = await import('../src/main/repos/search')
 
 /** Called the way the page calls it. */
@@ -127,5 +129,79 @@ describe('edits still in their fields when the app ends', () => {
     busy = null
     expect(saveHeldEdits()).toBe(true)
     expect(listDecks()[0].name).toBe('Secret name')
+  })
+})
+
+describe('a note still being typed when the app ends', () => {
+  const doc = (...lines: string[]): string =>
+    JSON.stringify({ type: 'doc', content: lines.map((text) => ({ type: 'paragraph', attrs: { cardLine: null }, content: [{ type: 'text', text }] })) })
+  const text = (id: number): string[] => (JSON.parse(getNote(id)!.content) as { content: { content: { text: string }[] }[] }).content.map((p) => p.content[0].text)
+  const start = doc('alpha', 'end')
+  let id: number
+  beforeEach(() => {
+    id = (call('notes.create', { notebook_id: 1, title: 'Lab', content: start }) as { id: number }).id
+  })
+  const typed = (...lines: string[]): unknown => call('app.holdEdit', { kind: 'note', id, title: 'Lab typed', content: doc(...lines), base: { title: 'Lab', content: start } })
+
+  it('is written with its title, its search entry and its to-dos', () => {
+    const list = JSON.stringify({ type: 'doc', content: [{ type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false, taskId: null }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Buy agar' }] }] }] }] })
+    call('app.holdEdit', { kind: 'note', id, title: 'Lab typed', content: list, base: { title: 'Lab', content: start } })
+    expect(saveHeldEdits()).toBe(true)
+    expect(getNote(id)!.title).toBe('Lab typed')
+    expect(searchQuery('agar').length).toBeGreaterThan(0)
+    expect(openTasks().map((t) => t.title)).toEqual(['Buy agar'])
+  })
+
+  it('leaves what the page saved alone, and keeps a draft whose save did not land', () => {
+    typed('alpha b', 'end')
+    call('notes.update', id, { title: 'Lab typed', content: doc('alpha bravo', 'end') }, { title: 'Lab', content: start })
+    updateNote(id, { content: doc('assistant') })
+    expect(saveHeldEdits()).toBe(true)
+    expect(text(id)).toEqual(['assistant'])
+    typed('alpha bravo', 'end')
+    call('notes.update', id, { title: 'Lab typed', content: doc('alpha bravo', 'end') }, { title: 'Lab', content: start })
+    saveHeldEdits()
+    expect(text(id)).toContain('alpha bravo')
+  })
+
+  it('is merged with what an assistant wrote meanwhile', () => {
+    typed('alpha bravo', 'end')
+    // Written without the empty attributes the editor adds.
+    updateNote(id, { content: JSON.stringify({ type: 'doc', content: ['alpha', 'end', 'from outside'].map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })) }) })
+    expect(saveHeldEdits()).toBe(true)
+    expect(text(id)).toEqual(['alpha bravo', 'end', 'from outside'])
+  })
+
+  it('comes back from the trash when typed in after the move', () => {
+    removeNote(id)
+    raw.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), id)
+    typed('alpha bravo', 'end')
+    expect(saveHeldEdits()).toBe(true)
+    expect(getNote(id)!.deleted_at).toBeNull()
+    expect(text(id)[0]).toBe('alpha bravo')
+  })
+
+  it('stays in the trash with its text when it was only typed in before the move', () => {
+    typed('alpha bravo', 'end')
+    const since = new Date(Date.now() + 1000).toISOString()
+    removeNote(id)
+    raw.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').run(since, id)
+    expect(saveHeldEdits()).toBe(true)
+    expect(getNote(id)!.deleted_at).toBe(since)
+    expect(text(id)[0]).toBe('alpha bravo')
+    expect(searchQuery('bravo')).toEqual([])
+  })
+
+  it('stays deleted when this window deleted it, until it is live again', () => {
+    typed('alpha b', 'end')
+    call('notes.remove', id)
+    typed('alpha bravo', 'end')
+    expect(saveHeldEdits()).toBe(true)
+    expect(getNote(id)!.deleted_at).not.toBeNull()
+    expect(text(id)[0]).toBe('alpha')
+    call('notes.restore', id)
+    typed('alpha bravo', 'end')
+    expect(saveHeldEdits()).toBe(true)
+    expect(text(id)[0]).toBe('alpha bravo')
   })
 })

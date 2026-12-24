@@ -17,7 +17,10 @@ import type {
 export type AppCommand = 'new-note' | 'today' | 'study' | 'search' | 'settings' | 'shortcuts'
 
 /** An edit still in its field. */
-export type HeldEdit = { kind: 'card'; id: number; front: string; back: string } | { kind: 'deck'; id: number; name: string }
+export type HeldEdit = { kind: 'card'; id: number; front: string; back: string } | { kind: 'deck'; id: number; name: string } | HeldNote
+
+/** A note as typed, with the stored version the typing started from. */
+export type HeldNote = { kind: 'note'; id: number; title: string | null; content: string; base: NoteBase }
 
 export interface InklingApi {
   notebooks: {

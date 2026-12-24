@@ -9,10 +9,11 @@ import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Bold, Italic, Heading1, Heading2, List, ListOrdered, ListChecks, Layers, FileDown, Trash2 } from 'lucide-react'
 import { useApp, bumpData, registerFlush, deleteNote, trashedByThisApp, seenLive } from '@/stores/app'
 import { extractNoteTaskItems, extractNoteCardLines, oneLine, safeParse } from '@/lib/parse'
-import { keepTrashedNote, loadNote, peekNote, saveFile, saveNote, syncNoteCards } from '@/lib/calls'
+import { holdEdit, keepTrashedNote, loadNote, peekNote, saveFile, saveNote, syncNoteCards } from '@/lib/calls'
 import { tiptapDocToMarkdown } from '@shared/markdown'
 import { stampTaskIds } from '@shared/noteTasks'
 import { IconBtn, titleFieldCls } from '@/components/ui'
+import { saveDelay } from '@/lib/saveDelay'
 import { keyLabel } from '@/lib/keys'
 import { tickTodo } from '@/lib/editorKeys'
 import { stampNodeIds } from '@/lib/nodeIds'
@@ -91,6 +92,8 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
 
   const syncingRef = useRef(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // When the oldest edit the next save will hold was made.
+  const unsavedSinceRef = useRef<number | null>(null)
   const lastItemsRef = useRef<NoteTaskItem[]>([])
   const notebookIdRef = useRef<number | null>(null)
   const titleRef = useRef('')
@@ -124,7 +127,12 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
 
   const scheduleSave = (): void => {
     if (timerRef.current) clearTimeout(timerRef.current)
-    timerRef.current = setTimeout(() => void doSave(), 400)
+    unsavedSinceRef.current ??= Date.now()
+    timerRef.current = setTimeout(() => void doSave(), saveDelay(unsavedSinceRef.current, Date.now()))
+    // With the main process too, which saves it when the app ends before the timer does.
+    const base = contentRef.current
+    if (base === null || !editor || editor.isDestroyed) return
+    holdEdit({ kind: 'note', id: noteId, title: titleRef.current || null, content: JSON.stringify(readDoc()), base: { title: baseTitleRef.current, content: base } })
   }
 
   const save = async (): Promise<void> => {
@@ -134,6 +142,7 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
       clearTimeout(timerRef.current)
       timerRef.current = null
     }
+    unsavedSinceRef.current = null
     savingRef.current++
     // Read everything now: on unmount the editor is gone by the time the IPC answers.
     readDoc()
