@@ -287,7 +287,8 @@ export function schedule(
     difficulty,
     elapsedDays,
     scheduledDays,
-    due: new Date(now.getTime() + scheduledDays * 86_400_000).toISOString(),
+    // Due from the start of that local day, as the shown "2d" reads; the review time itself stays exact.
+    due: new Date(now.getFullYear(), now.getMonth(), now.getDate() + scheduledDays).toISOString(),
     retrievability: r
   }
 }
