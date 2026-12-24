@@ -164,6 +164,14 @@ jobs:
         env:
           TITLEBAR_SHOTS: titlebar-shots
 
+      - name: An edit is saved when the window closes
+        if: runner.os != 'Linux'
+        run: bun run leave
+
+      - name: An edit is saved when the window closes
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum bun run leave
+
       - name: Keep the shots
         if: always()
         uses: actions/upload-artifact@v7
