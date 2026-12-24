@@ -6,8 +6,38 @@ All notable changes to Inkling are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-24
+
 ### Changed
 - Updates and the Mac install command come from Inkling's new address. Copies of 0.9.4 and older keep updating through the old one for now.
+- A card is due from the start of its day. Before, a card reviewed in the evening came back in the
+  evening.
+- An export is written beside the chosen file and then takes its place, so a full disk leaves the
+  earlier file as it was.
+
+### Fixed
+- A note is saved every few seconds while you type, not only at a pause, and once more when the
+  window closes or Windows shuts down or signs out. Before, typing without a pause was lost when
+  Windows ended Inkling.
+- A card or deck name still being edited is saved when the window closes, the page changes, or
+  Windows shuts down or signs out. If it cannot be saved, the window stays open once and says so.
+- Damaged search data no longer stops notes, decks and tasks from being saved.
+- A backup that cannot be read counts as a backup, and the newest one that holds notes is kept.
+- When the data file is missing or empty and backups exist, Inkling says so and starts no new
+  library. Before, a few starts replaced the backups with empty ones.
+- A note that held text and was then emptied goes to the trash for 30 days. Before, it was deleted
+  for good.
+- A note that an AI assistant moves to the trash while you write in it comes back with your text.
+- Rewording a flashcard line in a note keeps the card and its schedule.
+- A note and its search entry are written together, so a full disk leaves no note that search
+  cannot find.
+- Data from a newer Inkling is refused at the start with a message, not opened.
+- Markdown keeps blank lines and spaces in code, spaces beside bold and highlighted text, the first
+  number of an ordered list, and a heading that ends in #.
+- A cloze card keeps its twin when one of the two is edited.
+- Space presses a focused button during a review, and a card taller than the window scrolls.
+- Faint text, text in dark highlights and the edges of text fields are easier to see.
+- An AI assistant can read a note with empty blocks in it.
 
 ## [0.9.4] - 2026-10-29
 
@@ -506,6 +536,7 @@ Final QA pass: 15 defects found by an adversarially-verified review and fixed:
 - Nested subtask text no longer folds into the parent task’s title.
 - A quick-add of only a date (e.g. `friday`) gets a neutral title instead of the raw date word.
 
+[0.9.5]: https://github.com/dominikkoenitzer/Inkling/releases/tag/v0.9.5
 [0.9.4]: https://github.com/dominikkoenitzer/Inkling/releases/tag/v0.9.4
 [0.9.3]: https://github.com/dominikkoenitzer/Inkling/releases/tag/v0.9.3
 [0.9.2]: https://github.com/dominikkoenitzer/Inkling/releases/tag/v0.9.2
