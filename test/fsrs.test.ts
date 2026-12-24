@@ -230,7 +230,9 @@ describe('schedule: a card with history', () => {
   })
 
   it('reviewing early barely moves stability, because almost nothing was forgotten', () => {
-    const sameDay = schedule(reviewed(30, 5, 0.001), 3, NOW)
+    // At local noon, so the moment before is the same calendar day in every zone.
+    const noon = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate(), 12)
+    const sameDay = schedule({ ...reviewed(30, 5, 0), lastReview: new Date(noon.getTime() - 0.001 * 86_400_000).toISOString() }, 3, noon)
     expect(sameDay.stability).toBeGreaterThanOrEqual(30)
     expect(sameDay.stability).toBeLessThan(30 * 1.05)
   })

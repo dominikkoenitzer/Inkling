@@ -235,6 +235,17 @@ export function nextMemoryState(
   return { stability, difficulty: nextDifficulty(d, rating, w), retrievability: r }
 }
 
+/** Whole local calendar days from a stored time to `to`: 23:50 to 00:10 the next night is one. */
+export function calendarDaysBetween(fromIso: string, to: Date): number {
+  const from = storedTime(fromIso)
+  if (Number.isNaN(from)) return 0
+  const start = new Date(from)
+  const a = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()
+  const b = new Date(to.getFullYear(), to.getMonth(), to.getDate()).getTime()
+  // Rounded, since a day with a clock change is 23 or 25 hours long.
+  return Math.max(0, Math.round((b - a) / 86_400_000))
+}
+
 export function daysBetween(fromIso: string, to: Date): number {
   const from = storedTime(fromIso)
   if (Number.isNaN(from)) return 0
@@ -256,7 +267,8 @@ export function schedule(
   w: readonly number[] = DEFAULT_PARAMS
 ): ScheduleResult {
   const isNew = card.state === 'new' || card.stability === null || card.difficulty === null
-  const elapsedDays = isNew || !card.lastReview ? 0 : daysBetween(card.lastReview, now)
+  // By the day, as a card comes due by the day: an answer the next morning is a day later, however few hours passed.
+  const elapsedDays = isNew || !card.lastReview ? 0 : calendarDaysBetween(card.lastReview, now)
   const next = nextMemoryState(
     isNew ? null : { stability: card.stability as number, difficulty: card.difficulty as number },
     elapsedDays,
