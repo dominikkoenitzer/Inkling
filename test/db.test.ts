@@ -839,3 +839,55 @@ describe('data from a newer Inkling', () => {
     expect(startFailure('not an error')).toBe('Inkling could not open its data.')
   })
 })
+
+describe('a damaged search index', () => {
+  it('still stores an edit, a new note and a delete, and is built again at the next start', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'inkling-index-'))
+    const file = join(dir, 'inkling.db')
+    const starts: DatabaseSync[] = []
+    const start = (): void => {
+      const { raw, db } = open(file)
+      starts.push(raw)
+      opening.db = db
+      openDb(dir)
+    }
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      start()
+      const { createNote, getNote, removeNote, updateNote } = await import('../src/main/repos/notes')
+      const { searchQuery } = await import('../src/main/repos/search')
+      starts[0].exec("INSERT INTO notebooks (id, name, color) VALUES (1, 'Biology', 'teal')")
+      const kept = createNote({ notebook_id: 1, title: 'Field notes', content: '{}' })
+      const gone = createNote({ notebook_id: 1, title: 'Shopping list', content: '{}' })
+      // One damaged block, written past SQLite's guard by a second connection.
+      const damage = new DatabaseSync(file, { defensive: false } as never)
+      damage.exec('UPDATE search_index_data SET block = zeroblob(length(block)) WHERE id > 1')
+      damage.close()
+
+      updateNote(kept.id, { title: 'Field notes renamed' })
+      const added = createNote({ notebook_id: 1, title: 'Lab plan', content: '{}' })
+      removeNote(gone.id)
+      const { saveNoteWithTasks } = await import('../src/main/repos/tasks')
+      const list = JSON.stringify({
+        type: 'doc',
+        content: [{ type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Order seed trays' }] }] }] }]
+      })
+      const saved = saveNoteWithTasks(added.id, 1, { title: 'Lab plan', content: list }, [{ taskId: null, title: 'Order seed trays', checked: false }])
+      expect(saved?.ids).toHaveLength(1)
+      expect(getNote(kept.id)?.title).toBe('Field notes renamed')
+      expect(getNote(added.id)).not.toBeNull()
+      expect(getNote(gone.id)?.deleted_at).toEqual(expect.any(String))
+
+      start()
+      expect(searchQuery('renamed').map((r) => r.source_id)).toEqual([kept.id])
+      expect(searchQuery('Lab').map((r) => r.source_id)).toEqual([added.id])
+      expect(searchQuery('Shopping')).toEqual([])
+      expect(searchQuery('seed').map((r) => [r.source_type, r.source_id]).sort()).toEqual([['note', added.id], ['task', saved!.ids![0]]])
+      expect(starts.at(-1)!.prepare(`SELECT 1 FROM settings WHERE key = 'search_rebuild'`).get()).toBeUndefined()
+    } finally {
+      quiet.mockRestore()
+      for (const raw of starts) if (raw.isOpen) raw.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

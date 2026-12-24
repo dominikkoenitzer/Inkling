@@ -34,11 +34,12 @@ beforeEach(() => {
     CREATE VIRTUAL TABLE search_index USING fts5(
       title, content_text, source_type UNINDEXED, source_id UNINDEXED
     );
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
   `)
 })
 
 describe('a save whose search entry cannot be written', () => {
-  it('updateNote keeps the note findable when the search index cannot be written', () => {
+  it('updateNote keeps the edit when the search index cannot be written, and marks the index to be built again', () => {
     const note = createNote({ notebook_id: 1, title: 'Lab notes', content: doc('photosynthesis') })
     // The disk fills up between the note row and its search entry.
     const prepare = db.prepare.bind(db)
@@ -46,15 +47,34 @@ describe('a save whose search entry cannot be written', () => {
       if (sql.startsWith('INSERT INTO search_index')) throw new Error('database or disk is full')
       return prepare(sql)
     })
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      expect(updateNote(note.id, { content: doc('chlorophyll') })?.content).toBe(doc('chlorophyll'))
+    } finally {
+      full.mockRestore()
+      quiet.mockRestore()
+    }
+    expect((db.prepare('SELECT content FROM notes WHERE id = ?').get(note.id) as { content: string }).content).toBe(doc('chlorophyll'))
+    expect(db.prepare(`SELECT value FROM settings WHERE key = 'search_rebuild'`).get()).toEqual({ value: '1' })
+    // Everything in one step when the index is fine.
+    updateNote(note.id, { content: doc('stomata') })
+    expect(searchQuery('stomata').map((r) => r.source_id)).toEqual([note.id])
+  })
+
+  it('still fails a save whose note row cannot be written, and leaves the index alone', () => {
+    const note = createNote({ notebook_id: 1, title: 'Lab notes', content: doc('photosynthesis') })
+    const prepare = db.prepare.bind(db)
+    const full = vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
+      if (sql.startsWith('UPDATE notes')) throw new Error('database or disk is full')
+      return prepare(sql)
+    })
     try {
       expect(() => updateNote(note.id, { content: doc('chlorophyll') })).toThrow('disk is full')
     } finally {
       full.mockRestore()
     }
-    const stored = (db.prepare('SELECT content FROM notes WHERE id = ?').get(note.id) as { content: string }).content
-    const word = stored.includes('chlorophyll') ? 'chlorophyll' : 'photosynthesis'
-    expect(searchQuery(word).map((r) => r.source_id)).toEqual([note.id])
-    expect(searchQuery('Lab').map((r) => r.source_id)).toEqual([note.id])
+    expect(searchQuery('photosynthesis').map((r) => r.source_id)).toEqual([note.id])
+    expect(db.prepare(`SELECT 1 FROM settings WHERE key = 'search_rebuild'`).get()).toBeUndefined()
   })
 })
 

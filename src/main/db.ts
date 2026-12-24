@@ -6,6 +6,10 @@ import { extractNoteTaskItems } from '@shared/noteTasks'
 
 let db: Database.Database | null = null
 
+const SEARCH_INDEX = `CREATE VIRTUAL TABLE search_index USING fts5(
+  title, content_text, source_type UNINDEXED, source_id UNINDEXED
+);`
+
 const SCHEMA = `
 CREATE TABLE notebooks (
   id INTEGER PRIMARY KEY,
@@ -71,9 +75,7 @@ CREATE TABLE focus_sessions (
   completed BOOLEAN DEFAULT 0
 );
 
-CREATE VIRTUAL TABLE search_index USING fts5(
-  title, content_text, source_type UNINDEXED, source_id UNINDEXED
-);
+${SEARCH_INDEX}
 
 CREATE TABLE settings (
   key TEXT PRIMARY KEY,
@@ -92,6 +94,30 @@ CREATE UNIQUE INDEX idx_cards_external ON flashcards(external_id) WHERE external
 // their rows; fresh ones have no reason to carry it.
 
 /** Opens the database in `dir` (the userData folder), backs it up and migrates it. */
+/**
+ * After an index write failed (see withIndex in repos/search.ts) the index is made again from
+ * the notes, tasks and decks, as they are written: live notes, task lines with text, every deck.
+ */
+function rebuildSearchIfDue(d: Database.Database): void {
+  if (!d.prepare(`SELECT 1 FROM settings WHERE key = 'search_rebuild'`).get()) return
+  d.transaction(() => {
+    d.exec(`DROP TABLE IF EXISTS search_index`)
+    d.exec(SEARCH_INDEX)
+    const add = d.prepare(`INSERT INTO search_index (title, content_text, source_type, source_id) VALUES (?, ?, ?, ?)`)
+    const notes = d.prepare(`SELECT id, title, content FROM notes WHERE deleted_at IS NULL`).all() as Array<{
+      id: number
+      title: string | null
+      content: string
+    }>
+    for (const n of notes) add.run(n.title ?? 'Untitled', tiptapToText(n.content), 'note', String(n.id))
+    for (const t of d.prepare(`SELECT id, title FROM tasks WHERE title IS NOT NULL AND title != ''`).all() as Array<{ id: number; title: string }>)
+      add.run(t.title, '', 'task', String(t.id))
+    for (const k of d.prepare(`SELECT id, name FROM flashcard_decks`).all() as Array<{ id: number; name: string }>)
+      add.run(k.name, '', 'deck', String(k.id))
+    d.prepare(`DELETE FROM settings WHERE key = 'search_rebuild'`).run()
+  }).immediate()
+}
+
 export function openDb(dir: string): Database.Database {
   fs.mkdirSync(dir, { recursive: true })
   const file = join(dir, 'inkling.db')
@@ -121,6 +147,11 @@ export function openDb(dir: string): Database.Database {
     console.error('backup failed', err)
   }
   migrate(db)
+  try {
+    rebuildSearchIfDue(db)
+  } catch (err) {
+    console.error('building the search index again failed', err)
+  }
   // Only a default for upgraders: if the write fails (the MCP server may hold the lock),
   // the app starts anyway and tries again next time.
   try {

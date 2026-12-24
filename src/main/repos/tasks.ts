@@ -2,7 +2,7 @@ import { getDb } from '../db'
 import { now } from './dates'
 import { homeNotebookId } from './notebooks'
 import { createNote, getNote, updateNote } from './notes'
-import { ftsDelete, ftsUpsert, tiptapToText } from './search'
+import { ftsDelete, ftsUpsert, tiptapToText, withIndex } from './search'
 import { extractNoteTaskItems, stampTaskIds } from '@shared/noteTasks'
 import type { Note, NoteBase, NoteTaskItem, OpenTask, Task } from '@shared/types'
 
@@ -145,19 +145,17 @@ export function saveNoteWithTasks(
   items: NoteTaskItem[],
   base?: NoteBase
 ): { note: Note; ids: number[] | null } | null {
-  return getDb()
-    .transaction(() => {
-      const stored = getNote(noteId)
-      if (!stored || stored.deleted_at) return null
-      if (base !== undefined && (stored.content !== base.content || (stored.title !== base.title && stored.title !== patch.title))) {
-        return { note: stored, ids: null }
-      }
-      const ids = syncNoteTasks(noteId, notebookId, items)
-      const content = JSON.stringify(stampTaskIds(JSON.parse(patch.content) as Record<string, unknown>, ids))
-      const note = updateNote(noteId, { ...patch, content })
-      return note && { note, ids }
-    })
-    .immediate()
+  return withIndex(() => {
+    const stored = getNote(noteId)
+    if (!stored || stored.deleted_at) return null
+    if (base !== undefined && (stored.content !== base.content || (stored.title !== base.title && stored.title !== patch.title))) {
+      return { note: stored, ids: null }
+    }
+    const ids = syncNoteTasks(noteId, notebookId, items)
+    const content = JSON.stringify(stampTaskIds(JSON.parse(patch.content) as Record<string, unknown>, ids))
+    const note = updateNote(noteId, { ...patch, content })
+    return note && { note, ids }
+  }, true)
 }
 
 /**

@@ -5,11 +5,58 @@ import type { SearchResult } from '@shared/types'
 
 export { tiptapToText } from './text'
 
+/** Set at the next start when an index write could not be made; the start builds the index again. */
+export const SEARCH_REBUILD_KEY = 'search_rebuild'
+
+let depth = 0
+let skipping = false
+
+/**
+ * Runs `write` as one transaction with its search entries, so a note and its entry never part.
+ * SQLite holds index writes back until the transaction ends, and a damaged or full index then
+ * undoes the whole transaction; so the rows are written again without their entries and the
+ * index is built again at the next start: the typed text is kept, the index can be remade.
+ */
+export function withIndex<T>(write: () => T, immediate = false): T {
+  const tx = getDb().transaction(write)
+  const run = (): T => (immediate ? tx.immediate() : tx()) as T
+  // A nested call is part of the outer one, which decides.
+  if (depth > 0 || getDb().inTransaction) return run()
+  depth++
+  try {
+    return run()
+  } catch (err) {
+    skipping = true
+    let result: T
+    try {
+      result = getDb()
+        .transaction(() => {
+          const r = write()
+          getDb()
+            .prepare(`INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO NOTHING`)
+            .run(SEARCH_REBUILD_KEY)
+          return r
+        })
+        .immediate() as T
+    } catch {
+      throw err
+    } finally {
+      skipping = false
+    }
+    console.error('search index write failed; it is built again at the next start', err)
+    return result
+  } finally {
+    depth--
+  }
+}
+
 export function ftsDelete(sourceType: string, sourceId: number): void {
+  if (skipping) return
   getDb().prepare(`DELETE FROM search_index WHERE source_type = ? AND source_id = ?`).run(sourceType, String(sourceId))
 }
 
 export function ftsUpsert(sourceType: string, sourceId: number, title: string, contentText: string): void {
+  if (skipping) return
   ftsDelete(sourceType, sourceId)
   getDb()
     .prepare(`INSERT INTO search_index (title, content_text, source_type, source_id) VALUES (?, ?, ?, ?)`)

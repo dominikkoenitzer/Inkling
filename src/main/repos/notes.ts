@@ -1,6 +1,6 @@
 import { getDb } from '../db'
 import { now } from './dates'
-import { ftsDelete, ftsUpsert, tiptapToText } from './search'
+import { ftsDelete, ftsUpsert, tiptapToText, withIndex } from './search'
 import { isEmptyNote } from '@shared/emptyNote'
 import type { Note, NoteBase } from '@shared/types'
 
@@ -15,8 +15,8 @@ export function getNote(id: number): Note | null {
   return (getDb().prepare(`SELECT * FROM notes WHERE id = ?`).get(id) as Note | undefined) ?? null
 }
 
-/** The note row and its search entry in one step: a write that fails halfway leaves neither. */
-const together = <T>(write: () => T): T => getDb().transaction(write)() as T
+/** The note row and its search entry in one step; a failed index write keeps the row (see withIndex). */
+const together = <T>(write: () => T): T => withIndex(write)
 
 export function createNote(input: { notebook_id: number; title?: string | null; content?: string }): Note {
   return together(() => {
@@ -85,7 +85,7 @@ function writeNote(id: number, patch: Record<string, unknown>, base?: NoteBase):
  */
 export function dropIfEmpty(id: number): boolean {
   const db = getDb()
-  const tx = db.transaction(() => {
+  return together(() => {
     const note = db.prepare(`SELECT title, content, created_at, updated_at FROM notes WHERE id = ? AND deleted_at IS NULL`).get(id) as
       | Pick<Note, 'title' | 'content' | 'created_at' | 'updated_at'>
       | undefined
@@ -99,7 +99,6 @@ export function dropIfEmpty(id: number): boolean {
     ftsDelete('note', id)
     return true
   })
-  return tx() as boolean
 }
 
 /** Called once at startup: empty notes left behind last time go. */
@@ -145,7 +144,7 @@ export function purgeExpiredNotes(): number {
   const freeCards = getDb().prepare(
     `UPDATE flashcards SET source_line = NULL WHERE deck_id IN (SELECT id FROM flashcard_decks WHERE note_id = ?)`
   )
-  const tx = getDb().transaction(() => {
+  together(() => {
     for (const n of stale) {
       // A note's checkboxes go with it.
       for (const t of taskIds.all(n.id) as Array<{ id: number }>) ftsDelete('task', t.id)
@@ -156,6 +155,5 @@ export function purgeExpiredNotes(): number {
       ftsDelete('note', n.id)
     }
   })
-  tx()
   return stale.length
 }

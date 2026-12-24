@@ -30,12 +30,15 @@ export function openSqlite(file = ':memory:'): { raw: DatabaseSync; db: Database
           return result
         } catch (err) {
           depth--
-          raw.exec(depth === 0 ? 'ROLLBACK' : `ROLLBACK TO ${sp}; RELEASE ${sp}`)
+          // As better-sqlite3 does: a transaction SQLite has already undone is left alone.
+          if (raw.isTransaction) raw.exec(depth === 0 ? 'ROLLBACK' : `ROLLBACK TO ${sp}; RELEASE ${sp}`)
+          else depth = 0
           throw err
         }
       }
       return Object.assign(run('BEGIN'), { immediate: run('BEGIN IMMEDIATE') })
     }
   })
+  Object.defineProperty(db, 'inTransaction', { get: () => raw.isTransaction })
   return { raw, db: db as unknown as Database.Database }
 }
