@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
+import { openSqlite } from './sqlite'
 
 /**
  * better-sqlite3 is rebuilt for Electron on install, so it cannot load under Node here.
@@ -7,8 +8,9 @@ import { DatabaseSync } from 'node:sqlite'
  * FTS5, which is enough to exercise the notes repo against a real database.
  */
 let db: DatabaseSync
+let repoDb: ReturnType<typeof openSqlite>['db']
 
-vi.mock('../src/main/db', () => ({ getDb: () => db }))
+vi.mock('../src/main/db', () => ({ getDb: () => repoDb }))
 
 const { createNote, listNotes, removeNote, restoreNote, updateNote } = await import('../src/main/repos/notes')
 const { searchQuery } = await import('../src/main/repos/search')
@@ -16,7 +18,7 @@ const { searchQuery } = await import('../src/main/repos/search')
 const doc = (text: string): string => JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
 
 beforeEach(() => {
-  db = new DatabaseSync(':memory:')
+  ;({ raw: db, db: repoDb } = openSqlite())
   db.exec(`
     CREATE TABLE notes (
       id INTEGER PRIMARY KEY,
@@ -33,6 +35,27 @@ beforeEach(() => {
       title, content_text, source_type UNINDEXED, source_id UNINDEXED
     );
   `)
+})
+
+describe('a save whose search entry cannot be written', () => {
+  it('updateNote keeps the note findable when the search index cannot be written', () => {
+    const note = createNote({ notebook_id: 1, title: 'Lab notes', content: doc('photosynthesis') })
+    // The disk fills up between the note row and its search entry.
+    const prepare = db.prepare.bind(db)
+    const full = vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
+      if (sql.startsWith('INSERT INTO search_index')) throw new Error('database or disk is full')
+      return prepare(sql)
+    })
+    try {
+      expect(() => updateNote(note.id, { content: doc('chlorophyll') })).toThrow('disk is full')
+    } finally {
+      full.mockRestore()
+    }
+    const stored = (db.prepare('SELECT content FROM notes WHERE id = ?').get(note.id) as { content: string }).content
+    const word = stored.includes('chlorophyll') ? 'chlorophyll' : 'photosynthesis'
+    expect(searchQuery(word).map((r) => r.source_id)).toEqual([note.id])
+    expect(searchQuery('Lab').map((r) => r.source_id)).toEqual([note.id])
+  })
 })
 
 describe('listNotes', () => {

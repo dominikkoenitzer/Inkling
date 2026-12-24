@@ -15,17 +15,22 @@ export function getNote(id: number): Note | null {
   return (getDb().prepare(`SELECT * FROM notes WHERE id = ?`).get(id) as Note | undefined) ?? null
 }
 
+/** The note row and its search entry in one step: a write that fails halfway leaves neither. */
+const together = <T>(write: () => T): T => getDb().transaction(write)() as T
+
 export function createNote(input: { notebook_id: number; title?: string | null; content?: string }): Note {
-  const ts = now()
-  const info = getDb()
-    .prepare(
-      `INSERT INTO notes (notebook_id, title, content, created_at, updated_at)
-       VALUES (@notebook_id, @title, @content, @ts, @ts)`
-    )
-    .run({ notebook_id: input.notebook_id, title: input.title ?? null, content: input.content ?? EMPTY_DOC, ts })
-  const note = getNote(Number(info.lastInsertRowid))!
-  ftsUpsert('note', note.id, note.title ?? 'Untitled', tiptapToText(note.content))
-  return note
+  return together(() => {
+    const ts = now()
+    const info = getDb()
+      .prepare(
+        `INSERT INTO notes (notebook_id, title, content, created_at, updated_at)
+         VALUES (@notebook_id, @title, @content, @ts, @ts)`
+      )
+      .run({ notebook_id: input.notebook_id, title: input.title ?? null, content: input.content ?? EMPTY_DOC, ts })
+    const note = getNote(Number(info.lastInsertRowid))!
+    ftsUpsert('note', note.id, note.title ?? 'Untitled', tiptapToText(note.content))
+    return note
+  })
 }
 
 /**
@@ -35,6 +40,10 @@ export function createNote(input: { notebook_id: number; title?: string | null; 
  * by its title and content that the save did not land.
  */
 export function updateNote(id: number, patch: Record<string, unknown>, base?: NoteBase): Note | null {
+  return together(() => writeNote(id, patch, base))
+}
+
+function writeNote(id: number, patch: Record<string, unknown>, base?: NoteBase): Note | null {
   const allowed = ['title', 'content', 'notebook_id'] as const
   const keys = allowed.filter((k) => k in patch)
   if (keys.length > 0) {
@@ -109,15 +118,19 @@ export const TRASH_RETENTION_DAYS = 30
  * purged for real after TRASH_RETENTION_DAYS. The toast offers an undo until then.
  */
 export function removeNote(id: number): void {
-  getDb().prepare(`UPDATE notes SET deleted_at = ? WHERE id = ?`).run(now(), id)
-  ftsDelete('note', id)
+  together(() => {
+    getDb().prepare(`UPDATE notes SET deleted_at = ? WHERE id = ?`).run(now(), id)
+    ftsDelete('note', id)
+  })
 }
 
 export function restoreNote(id: number): Note | null {
-  getDb().prepare(`UPDATE notes SET deleted_at = NULL WHERE id = ?`).run(id)
-  const note = getNote(id)
-  if (note) ftsUpsert('note', note.id, note.title ?? 'Untitled', tiptapToText(note.content))
-  return note
+  return together(() => {
+    getDb().prepare(`UPDATE notes SET deleted_at = NULL WHERE id = ?`).run(id)
+    const note = getNote(id)
+    if (note) ftsUpsert('note', note.id, note.title ?? 'Untitled', tiptapToText(note.content))
+    return note
+  })
 }
 
 /** Called once at startup: anything deleted longer ago than the retention window goes. */
