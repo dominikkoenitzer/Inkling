@@ -209,6 +209,7 @@ describe('round trip with tiptapDocToMarkdown', () => {
     ['characters that need escaping', doc(p(t('a*b_c [x] \\ back`tick')), p(t('# not a heading')), p(t('1. not a list')), p(t('- not a bullet')), p(t('> not a quote')))],
     ['hard breaks', doc(p(t('one'), br, t('- two')), ul(li(p(t('a'), br, t('b')))))],
     ['card lines', doc(p(t('Term ::')), p(t('  first part')), p(t('Cell :: '), t('Smallest', bold), t(' unit')))],
+    ['heading ending in a hash', doc(h(1, t('Issue #')), h(2, t('###')), h(2, t('Notes on C #')), h(3, t('Tag #1 #')))],
     ['quote and rule', doc({ type: 'blockquote', content: [p(t('a')), p(t('b'))] }, { type: 'horizontalRule' }, p(t('end')))],
     ['code and quote in a bullet', doc(ul(li(...inItem), li(p(t('b')))), p(t('after')))],
     ['code and quote in an ordered item', doc(ol(li(...inItem), li(p(t('b')))), p(t('after')))],
