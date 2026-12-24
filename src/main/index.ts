@@ -140,6 +140,8 @@ function createMainWindow(): void {
     if (event.defaultPrevented || !mainWindow || saveHeldEdits()) return
     event.preventDefault()
     quitting = false
+    // A minimised window can be closed from the taskbar, where the message would not be seen.
+    showMainWindow()
     mainWindow.webContents.send('app.stayedOpen')
   })
   // Signing out or shutting down Windows ends the app here, with no close and no quit.

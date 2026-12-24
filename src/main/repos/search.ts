@@ -26,6 +26,8 @@ export function withIndex<T>(write: () => T, immediate = false): T {
   try {
     return run()
   } catch (err) {
+    // Another program holds the database, which says nothing about the index: a second try only waits as long again.
+    if ((err as { code?: string }).code === 'SQLITE_BUSY') throw err
     skipping = true
     let result: T
     try {

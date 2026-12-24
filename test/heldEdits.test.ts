@@ -98,6 +98,22 @@ describe('edits still in their fields when the app ends', () => {
     expect(listCards(deck).map((c) => [c.cloze, c.front])).toEqual([[1, edit], [2, edit]])
   })
 
+  it('waits for a locked database once per edit', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    call('app.holdEdit', name(deck, 'Botany terms'))
+    const prepare = vi.mocked(raw.prepare)
+    const plain = prepare.getMockImplementation()!
+    let tries = 0
+    prepare.mockImplementation((sql) => {
+      if (!sql.startsWith('UPDATE flashcard_decks')) return plain(sql)
+      tries++
+      throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' })
+    })
+    expect(saveHeldEdits()).toBe(false)
+    expect(tries).toBe(1)
+    prepare.mockImplementation(plain)
+  })
+
   it('says so when one cannot be written, writes the others, and has it for the next try', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const a = addCard(deck, 'one', 'back')
