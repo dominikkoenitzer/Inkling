@@ -344,14 +344,18 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
 
   const makeFlashcards = async (): Promise<void> => {
     if (!editor || notebookIdRef.current === null) return
-    const read = editor.state.doc
-    const lines = extractNoteCardLines(editor.getJSON() as Record<string, unknown>)
-    if (lines.length === 0) {
+    const cardLines = (): ReturnType<typeof extractNoteCardLines> => extractNoteCardLines(editor.getJSON() as Record<string, unknown>)
+    if (cardLines().length === 0) {
       say('Write a line like Term :: Definition or {{c1::word}} first.', 3500)
       return
     }
-    // The note holds these lines first, so the sync stamps their ids into it in the same step.
+    // The note holds the lines first, so the sync stamps their ids into it in the same step. They
+    // are read after the save, which can merge in a line an assistant wrote meanwhile.
     await doSave()
+    if (editor.isDestroyed || notebookIdRef.current === null) return
+    const read = editor.state.doc
+    const lines = cardLines()
+    if (lines.length === 0) return
     // The note's own deck: made on the first run, updated in place on every later one.
     const synced = await syncNoteCards(
       noteId,
