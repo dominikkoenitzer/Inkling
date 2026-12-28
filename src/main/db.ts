@@ -3,6 +3,8 @@ import { join } from 'path'
 import fs from 'fs'
 import { tiptapToText } from './repos/text'
 import { extractNoteTaskItems } from '@shared/noteTasks'
+import { daysApart, localDay, startOfDay, storedTime } from '@shared/day'
+import { backupsOldestFirst, keepDayOnCopies, nextBackupName, stampDayOnly } from './backupNames'
 
 let db: Database.Database | null = null
 
@@ -10,13 +12,19 @@ const SEARCH_INDEX = `CREATE VIRTUAL TABLE search_index USING fts5(
   title, content_text, source_type UNINDEXED, source_id UNINDEXED
 );`
 
+/** The counters rows are ordered by, indexed as each new one is looked up from the highest. */
+const SEQ_INDEXES = `
+CREATE INDEX IF NOT EXISTS idx_notes_edit ON notes(edit_seq);
+CREATE INDEX IF NOT EXISTS idx_notes_trash ON notes(trash_seq);
+CREATE INDEX IF NOT EXISTS idx_cards_due_seq ON flashcards(due_seq);
+`
+
 const SCHEMA = `
 CREATE TABLE notebooks (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
   color TEXT NOT NULL,
-  sort_order INTEGER DEFAULT 0,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  sort_order INTEGER DEFAULT 0
 );
 
 CREATE TABLE notes (
@@ -24,9 +32,11 @@ CREATE TABLE notes (
   notebook_id INTEGER REFERENCES notebooks(id) ON DELETE CASCADE,
   title TEXT,
   content TEXT NOT NULL,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  deleted_at DATETIME
+  updated_at DATETIME DEFAULT (date('now', 'localtime')),
+  deleted_at DATETIME,
+  edit_seq INTEGER NOT NULL DEFAULT 0,
+  trash_seq INTEGER NOT NULL DEFAULT 0,
+  written INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE tasks (
@@ -35,16 +45,13 @@ CREATE TABLE tasks (
   note_id INTEGER REFERENCES notes(id) ON DELETE SET NULL,
   title TEXT NOT NULL,
   status TEXT CHECK(status IN ('todo','done')) DEFAULT 'todo',
-  due_date DATETIME,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  completed_at DATETIME
+  due_date DATETIME
 );
 
 CREATE TABLE flashcard_decks (
   id INTEGER PRIMARY KEY,
   notebook_id INTEGER REFERENCES notebooks(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   note_id INTEGER REFERENCES notes(id) ON DELETE SET NULL
 );
 
@@ -56,14 +63,15 @@ CREATE TABLE flashcards (
   ease_factor REAL DEFAULT 2.5,
   interval_days INTEGER DEFAULT 0,
   repetitions INTEGER DEFAULT 0,
-  next_review_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+  next_review_date DATETIME DEFAULT (date('now', 'localtime')),
   stability REAL,
   difficulty REAL,
   state TEXT NOT NULL DEFAULT 'new',
   last_review DATETIME,
   source_line INTEGER,
   cloze INTEGER NOT NULL DEFAULT 0,
-  external_id TEXT
+  external_id TEXT,
+  due_seq INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE focus_sessions (
@@ -71,7 +79,6 @@ CREATE TABLE focus_sessions (
   task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
   deck_id INTEGER REFERENCES flashcard_decks(id) ON DELETE SET NULL,
   duration_minutes INTEGER,
-  started_at DATETIME,
   completed BOOLEAN DEFAULT 0
 );
 
@@ -89,6 +96,7 @@ CREATE INDEX idx_tasks_note ON tasks(note_id);
 CREATE INDEX idx_cards_deck ON flashcards(deck_id);
 CREATE INDEX idx_decks_note ON flashcard_decks(note_id);
 CREATE UNIQUE INDEX idx_cards_external ON flashcards(external_id) WHERE external_id IS NOT NULL;
+${SEQ_INDEXES}
 `
 // The calendar module's `events` table is not created any more. Existing databases keep
 // their rows; fresh ones have no reason to carry it.
@@ -144,14 +152,23 @@ export function openDb(dir: string): Database.Database {
   db.pragma('foreign_keys = ON')
   // Back up first, so a migration that goes wrong still leaves the file as it was. A file
   // without tables holds nothing to keep, and its copy would pass for a library.
+  let backedUp = true
   if (library) {
     try {
       backup(db, dir)
     } catch (err) {
+      backedUp = false
       console.error('backup failed', err)
     }
   }
-  migrate(db)
+  // Schema 15 drops the times for good, so it waits for a start whose backup holds them.
+  migrate(db, { dropTimes: backedUp })
+  if ((db.pragma('user_version', { simple: true }) as number) < CURRENT_VERSION) {
+    db.close()
+    db = null
+    throw new NoBackupError()
+  }
+  compactIfMoved(db)
   try {
     rebuildSearchIfDue(db)
   } catch (err) {
@@ -178,6 +195,13 @@ class NewerDataError extends Error {
 class MissingDataError extends Error {
   constructor(backups: string) {
     super(`Inkling's data file is missing or empty, so it did not start a new library; your backups are in ${backups}.`)
+  }
+}
+
+/** The backup before a step that cannot be undone failed, so the data stays as it was. */
+class NoBackupError extends Error {
+  constructor() {
+    super('Inkling could not make a backup before updating your data, so it left the data as it was.')
   }
 }
 
@@ -215,7 +239,7 @@ function hasBackups(backups: string): boolean {
 
 /** What the start dialog says when `openDb` throws. */
 export function startFailure(err: unknown): string {
-  return err instanceof NewerDataError || err instanceof MissingDataError ? err.message : 'Inkling could not open its data.'
+  return err instanceof NewerDataError || err instanceof MissingDataError || err instanceof NoBackupError ? err.message : 'Inkling could not open its data.'
 }
 
 /** When 0.8.0 shipped (UTC). It reads a missing theme as light; 0.7 read it as dark. */
@@ -227,18 +251,12 @@ const V080_RELEASED = '2026-10-10 18:13:06'
  */
 export function settleTheme(d: Database.Database): void {
   if (d.prepare(`SELECT 1 FROM settings WHERE key = 'theme'`).get()) return
-  // 0.7 and 0.8 share schema 13, so the age of the oldest row is what tells them apart.
-  const oldest = d
-    .prepare(
-      `SELECT MIN(t) AS t FROM (
-         SELECT MIN(datetime(created_at)) AS t FROM notebooks
-         UNION ALL SELECT MIN(datetime(created_at)) FROM notes
-         UNION ALL SELECT MIN(datetime(created_at)) FROM tasks
-         UNION ALL SELECT MIN(datetime(reviewed_at)) FROM review_log
-       )`
-    )
-    .get() as { t: string | null }
-  const theme = oldest.t !== null && oldest.t < V080_RELEASED ? 'dark' : 'light'
+  // 0.7 and 0.8 share schema 13, so the age of the oldest row is what tells them apart. Schema 15
+  // drops these times, and settles the theme before it does.
+  const stamped = [['notebooks', 'created_at'], ['notes', 'created_at'], ['tasks', 'created_at'], ['review_log', 'reviewed_at']]
+  const times = stamped.filter(([table, col]) => hasColumn(d, table, col)).map(([table, col]) => `SELECT MIN(datetime(${col})) AS t FROM ${table}`)
+  const oldest = times.length > 0 ? (d.prepare(`SELECT MIN(t) AS t FROM (${times.join(' UNION ALL ')})`).get() as { t: string | null }).t : null
+  const theme = oldest !== null && oldest < V080_RELEASED ? 'dark' : 'light'
   d.prepare(`INSERT INTO settings (key, value) VALUES ('theme', ?)`).run(theme)
 }
 
@@ -277,6 +295,9 @@ export function getDb(): Database.Database {
   return db
 }
 
+const hasColumn = (d: Database.Database, table: string, column: string): boolean =>
+  (d.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((c) => c.name === column)
+
 const GRADES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS grades (
   id INTEGER PRIMARY KEY,
@@ -285,8 +306,7 @@ CREATE TABLE IF NOT EXISTS grades (
   score REAL NOT NULL,
   max REAL NOT NULL DEFAULT 100,
   weight REAL NOT NULL DEFAULT 1,
-  system TEXT NOT NULL DEFAULT 'percent',
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  system TEXT NOT NULL DEFAULT 'percent'
 );
 CREATE INDEX IF NOT EXISTS idx_grades_notebook ON grades(notebook_id);
 `
@@ -311,10 +331,13 @@ CREATE INDEX IF NOT EXISTS idx_review_log_deck ON review_log(deck_id);
 `
 
 /** The schema version the code in this build expects. */
-const CURRENT_VERSION = 14
+const CURRENT_VERSION = 15
 
-/** Exported for the migration tests; `openDb` is the only caller in the app. */
-export function migrate(d: Database.Database): void {
+/**
+ * Exported for the migration tests; `openDb` is the only caller in the app. Without `dropTimes`
+ * it stops at schema 14, before the step that keeps the day only.
+ */
+export function migrate(d: Database.Database, { dropTimes = true }: { dropTimes?: boolean } = {}): void {
   const version = d.pragma('user_version', { simple: true }) as number
 
   if (version === 0) {
@@ -475,6 +498,10 @@ export function migrate(d: Database.Database): void {
     // cannot meet a new line that took its id in the meantime.
     taskIdsAutoincrement(d)
   }
+  if (version < 15 && dropTimes) {
+    // Nothing keeps the time of what someone did from here on.
+    keepDaysOnly(d)
+  }
 }
 
 /**
@@ -533,6 +560,120 @@ function taskIdsAutoincrement(d: Database.Database): void {
   }
 }
 
+/** The days reviews are planned by, a note's last change, and its day in the trash. A to-do's due date is picked, so it stays. */
+const DAYS = [
+  ['notes', 'updated_at'],
+  ['notes', 'deleted_at'],
+  ['flashcards', 'next_review_date'],
+  ['flashcards', 'last_review'],
+  ['review_log', 'reviewed_at']
+]
+/** Times nothing reads. */
+const UNUSED_TIMES = [
+  ['notebooks', 'created_at'],
+  ['notes', 'created_at'],
+  ['tasks', 'created_at'],
+  ['tasks', 'completed_at'],
+  ['flashcard_decks', 'created_at'],
+  ['focus_sessions', 'started_at'],
+  ['grades', 'created_at']
+]
+
+/**
+ * Counts rows up in the order of `by`, from 1. Rows of the same time share a number, so a list
+ * that settles those by something else still does. A time that cannot be read counts as oldest.
+ */
+function countUp(d: Database.Database, table: string, column: string, by: string, where: string): void {
+  d.exec(`UPDATE ${table} SET ${column} = r.n
+            FROM (SELECT id, DENSE_RANK() OVER (ORDER BY ${by}) AS n FROM ${table} WHERE ${where}) AS r
+           WHERE r.id = ${table}.id`)
+}
+
+/** The counters that keep the order of notes, of the trash and of the cards due on a day, made once from the times. */
+function countOrders(d: Database.Database): void {
+  const has = (table: string, column: string): boolean => hasColumn(d, table, column)
+  if (has('notes', 'id') && !has('notes', 'edit_seq')) {
+    d.exec(`ALTER TABLE notes ADD COLUMN edit_seq INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE notes ADD COLUMN trash_seq INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE notes ADD COLUMN written INTEGER NOT NULL DEFAULT 0`)
+    if (has('notes', 'updated_at')) countUp(d, 'notes', 'edit_seq', 'julianday(updated_at)', '1')
+    if (has('notes', 'deleted_at')) countUp(d, 'notes', 'trash_seq', 'deleted_at', 'deleted_at IS NOT NULL')
+    // What tells an empty note that once held text from one never typed in.
+    if (has('notes', 'updated_at') && has('notes', 'created_at')) d.exec(`UPDATE notes SET written = updated_at IS NOT created_at`)
+  }
+  if (has('flashcards', 'next_review_date') && !has('flashcards', 'due_seq')) {
+    d.exec(`ALTER TABLE flashcards ADD COLUMN due_seq INTEGER NOT NULL DEFAULT 0`)
+    countUp(d, 'flashcards', 'due_seq', 'julianday(next_review_date)', 'julianday(next_review_date) IS NOT NULL')
+    // A card due from the start of its day comes before the others of that day, by its id.
+    const first = d.prepare(`UPDATE flashcards SET due_seq = 0 WHERE id = ?`)
+    for (const c of d.prepare(`SELECT id, next_review_date AS due FROM flashcards WHERE due_seq > 0`).all() as Array<{ id: number; due: unknown }>) {
+      const t = storedTime(String(c.due))
+      if (t === startOfDay(new Date(t)).getTime()) first.run(c.id)
+    }
+  }
+}
+
+/**
+ * Schema 15 keeps no time of anything someone did: the days in `DAYS` become `YYYY-MM-DD` in the
+ * user's own calendar, counters keep every order that hung on a time, and the other times go with
+ * their columns. The theme is settled first, while the times it reads are still there. One
+ * transaction, so a start cut off in it leaves schema 14 whole; the start-up backup holds the
+ * times as they were.
+ */
+function keepDaysOnly(d: Database.Database): void {
+  d.transaction(() => {
+    const settings = hasColumn(d, 'settings', 'key')
+    if (settings) settleTheme(d)
+    countOrders(d)
+    if (hasColumn(d, 'review_log', 'elapsed_days')) {
+      // Older rows hold a part of a day here, which with the day would tell the hour.
+      const whole = d.prepare(`UPDATE review_log SET elapsed_days = ? WHERE id = ?`)
+      const parts = d.prepare(`SELECT id, reviewed_at AS at, elapsed_days AS days FROM review_log WHERE elapsed_days != CAST(elapsed_days AS INTEGER)`)
+      for (const r of parts.all() as Array<{ id: number; at: unknown; days: number }>) {
+        const t = storedTime(String(r.at))
+        whole.run(Number.isNaN(t) ? Math.floor(r.days) : daysApart(new Date(t - r.days * 86_400_000), new Date(t)), r.id)
+      }
+    }
+    for (const [table, column] of DAYS) {
+      if (!hasColumn(d, table, column)) continue
+      const set = d.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`)
+      for (const row of d.prepare(`SELECT id, ${column} AS v FROM ${table} WHERE ${column} IS NOT NULL`).all() as Array<{ id: number; v: unknown }>) {
+        const t = storedTime(String(row.v))
+        // An unreadable value stays as it is; it never was a time to keep.
+        if (!Number.isNaN(t)) set.run(localDay(new Date(t)), row.id)
+      }
+    }
+    for (const [table, column] of UNUSED_TIMES) {
+      if (hasColumn(d, table, column)) d.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`)
+    }
+    if (hasColumn(d, 'notes', 'edit_seq') && hasColumn(d, 'flashcards', 'due_seq')) d.exec(SEQ_INDEXES)
+    // The old values stay in the file's free space until it is rewritten; see compactIfMoved.
+    if (settings) d.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES (?, '1')`).run(COMPACT_KEY)
+    d.pragma('user_version = 15')
+  }).immediate()
+}
+
+/** Set by the step to schema 15 until the file is rewritten without the times it held. */
+const COMPACT_KEY = 'compact_pending'
+
+/**
+ * Rewrites the file after the step to schema 15, so the times it dropped are not left in its free
+ * space or its write-ahead log. While an assistant holds the file this cannot finish; the mark
+ * stays and the next start tries again.
+ */
+function compactIfMoved(d: Database.Database): void {
+  try {
+    if (!d.prepare(`SELECT 1 FROM settings WHERE key = ?`).get(COMPACT_KEY)) return
+    d.exec('VACUUM')
+    const log = d.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }
+    if (log.busy !== 0) return
+    d.prepare(`DELETE FROM settings WHERE key = ?`).run(COMPACT_KEY)
+    d.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()
+  } catch (err) {
+    console.error('rewriting the data file failed', err)
+  }
+}
+
 /**
  * Rolling local backups: keep the last 5. SQLite writes the copy from one read snapshot, WAL
  * included, so it stays whole while the MCP server reads or writes. A copy only gets its
@@ -549,8 +690,7 @@ function backup(d: Database.Database, dir: string): void {
       // an assistant's copy still being written; the next start removes it if it is left
     }
   }
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const target = join(backupsDir, `inkling-${stamp}.db`)
+  const target = join(backupsDir, nextBackupName(fs.readdirSync(backupsDir), 'inkling'))
   const partial = `${target}.partial`
   try {
     d.prepare('VACUUM INTO ?').run(partial)
@@ -566,10 +706,7 @@ function backup(d: Database.Database, dir: string): void {
     fs.rmSync(partial, { force: true })
     throw err
   }
-  const files = fs
-    .readdirSync(backupsDir)
-    .filter((f) => f.startsWith('inkling-') && f.endsWith('.db'))
-    .sort()
+  const files = backupsOldestFirst(fs.readdirSync(backupsDir), 'inkling')
   // The newest copy with notes in it stays, so a library emptied of its notes cannot turn the
   // last copy that has them out.
   const noted = [...files].reverse().find((f) => copyHas(join(backupsDir, f), HAS_NOTES, false))
@@ -585,4 +722,8 @@ function backup(d: Database.Database, dir: string): void {
       console.error('removing an old backup failed', err)
     }
   }
+  // Last, as every copy, look into one, rename and removal above moves a time. The creation times
+  // on Windows follow in the background, and the start never waits on them.
+  keepDayOnCopies(backupsDir)
+  void stampDayOnly(target, backupsDir)
 }

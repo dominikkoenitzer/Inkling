@@ -1,14 +1,18 @@
 import { getDb } from '../db'
-import { now } from './dates'
+import { localDay, today } from './dates'
 import { ftsDelete, ftsUpsert, tiptapToText, withIndex } from './search'
+import { addDays } from '@shared/day'
 import { isEmptyNote } from '@shared/emptyNote'
 import type { Note, NoteBase } from '@shared/types'
 
 const EMPTY_DOC = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph' }] })
 
+/** What every change to a stored note sets, next to the change itself. Rows keep only the day, so `edit_seq` holds the order. */
+export const TOUCH = `updated_at = @today, written = 1, edit_seq = (SELECT COALESCE(MAX(edit_seq), 0) + 1 FROM notes)`
+
 /** Every live note, newest edit first. */
 export function listNotes(): Note[] {
-  return getDb().prepare(`SELECT * FROM notes WHERE deleted_at IS NULL ORDER BY julianday(updated_at) DESC, id DESC`).all() as Note[]
+  return getDb().prepare(`SELECT * FROM notes WHERE deleted_at IS NULL ORDER BY edit_seq DESC, id DESC`).all() as Note[]
 }
 
 export function getNote(id: number): Note | null {
@@ -20,13 +24,12 @@ const together = <T>(write: () => T): T => withIndex(write)
 
 export function createNote(input: { notebook_id: number; title?: string | null; content?: string }): Note {
   return together(() => {
-    const ts = now()
     const info = getDb()
       .prepare(
-        `INSERT INTO notes (notebook_id, title, content, created_at, updated_at)
-         VALUES (@notebook_id, @title, @content, @ts, @ts)`
+        `INSERT INTO notes (notebook_id, title, content, updated_at, edit_seq)
+         VALUES (@notebook_id, @title, @content, @today, (SELECT COALESCE(MAX(edit_seq), 0) + 1 FROM notes))`
       )
-      .run({ notebook_id: input.notebook_id, title: input.title ?? null, content: input.content ?? EMPTY_DOC, ts })
+      .run({ notebook_id: input.notebook_id, title: input.title ?? null, content: input.content ?? EMPTY_DOC, today: today() })
     const note = getNote(Number(info.lastInsertRowid))!
     ftsUpsert('note', note.id, note.title ?? 'Untitled', tiptapToText(note.content))
     return note
@@ -54,11 +57,11 @@ function writeNote(id: number, patch: Record<string, unknown>, base?: NoteBase):
         : ('content' in patch ? ' AND content IN (@base, @content)' : ' AND content = @base') +
           ('title' in patch ? ' AND (title IS @baseTitle OR title IS @title)' : '')
     const info = getDb()
-      .prepare(`UPDATE notes SET ${sets}, updated_at = @ts WHERE id = @id AND deleted_at IS NULL${unchanged}`)
+      .prepare(`UPDATE notes SET ${sets}, ${TOUCH} WHERE id = @id AND deleted_at IS NULL${unchanged}`)
       .run({
         ...patch,
         id,
-        ts: now(),
+        today: today(),
         ...(base === undefined ? {} : { base: base.content }),
         ...(base !== undefined && 'title' in patch ? { baseTitle: base.title } : {})
       })
@@ -86,15 +89,15 @@ function writeNote(id: number, patch: Record<string, unknown>, base?: NoteBase):
 export function dropIfEmpty(id: number): boolean {
   const db = getDb()
   return together(() => {
-    const note = db.prepare(`SELECT title, content, created_at, updated_at FROM notes WHERE id = ? AND deleted_at IS NULL`).get(id) as
-      | Pick<Note, 'title' | 'content' | 'created_at' | 'updated_at'>
+    const note = db.prepare(`SELECT title, content, written FROM notes WHERE id = ? AND deleted_at IS NULL`).get(id) as
+      | Pick<Note, 'title' | 'content' | 'written'>
       | undefined
     if (!note || !isEmptyNote(note.title, note.content)) return false
     const linked = db
       .prepare(`SELECT (SELECT COUNT(*) FROM tasks WHERE note_id = @id) + (SELECT COUNT(*) FROM flashcard_decks WHERE note_id = @id) AS n`)
       .get({ id }) as { n: number }
     if (linked.n > 0) return false
-    if (note.updated_at !== note.created_at) db.prepare(`UPDATE notes SET deleted_at = ? WHERE id = ?`).run(now(), id)
+    if (note.written) toTrash(id)
     else db.prepare(`DELETE FROM notes WHERE id = ?`).run(id)
     ftsDelete('note', id)
     return true
@@ -109,6 +112,13 @@ export function dropEmptyNotes(): number {
 
 /* ---------------------------------- Trash --------------------------------- */
 
+/** Sets the tombstone; `trash_seq` keeps the order in which notes were deleted, as the tombstone is only a day. */
+const toTrash = (id: number): void => {
+  getDb()
+    .prepare(`UPDATE notes SET deleted_at = ?, trash_seq = (SELECT COALESCE(MAX(trash_seq), 0) + 1 FROM notes) WHERE id = ?`)
+    .run(today(), id)
+}
+
 /** How long a deleted note stays recoverable before the next launch clears it for good. */
 export const TRASH_RETENTION_DAYS = 30
 
@@ -118,16 +128,22 @@ export const TRASH_RETENTION_DAYS = 30
  */
 export function removeNote(id: number): void {
   together(() => {
-    getDb().prepare(`UPDATE notes SET deleted_at = ? WHERE id = ?`).run(now(), id)
+    toTrash(id)
     ftsDelete('note', id)
   })
 }
 
-/** Back to the trash it was only taken from for a write, with its days there unchanged. */
-export function trashAgain(id: number, since: string): void {
+/** Which stay in the trash a note is in right now, or null while it is live or gone. */
+export function trashStay(id: number): number | null {
+  const row = getDb().prepare(`SELECT trash_seq FROM notes WHERE id = ? AND deleted_at IS NOT NULL`).get(id) as { trash_seq: number } | undefined
+  return row?.trash_seq ?? null
+}
+
+/** Back to the trash it was only taken from for a write, with its days and its place there unchanged. */
+export function trashAgain(note: Pick<Note, 'id' | 'deleted_at'>): void {
   together(() => {
-    getDb().prepare(`UPDATE notes SET deleted_at = ? WHERE id = ?`).run(since, id)
-    ftsDelete('note', id)
+    getDb().prepare(`UPDATE notes SET deleted_at = ? WHERE id = ?`).run(note.deleted_at, note.id)
+    ftsDelete('note', note.id)
   })
 }
 
@@ -142,7 +158,7 @@ export function restoreNote(id: number): Note | null {
 
 /** Called once at startup: anything deleted longer ago than the retention window goes. */
 export function purgeExpiredNotes(): number {
-  const cutoff = new Date(Date.now() - TRASH_RETENTION_DAYS * 86_400_000).toISOString()
+  const cutoff = localDay(addDays(new Date(), -TRASH_RETENTION_DAYS))
   const stale = getDb()
     .prepare(`SELECT id FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < ?`)
     .all(cutoff) as Array<{ id: number }>

@@ -8,7 +8,6 @@ export interface Notebook {
   name: string
   color: ColorKey
   sort_order: number
-  created_at: string
 }
 
 export interface Note {
@@ -16,10 +15,16 @@ export interface Note {
   notebook_id: number
   title: string | null
   content: string // TipTap JSON string
-  created_at: string
+  /** The day of the last change. */
   updated_at: string
-  /** Tombstone: set while the note is deleted and still undoable, null otherwise. */
+  /** Tombstone: the day the note was deleted while that is still undoable, null otherwise. */
   deleted_at: string | null
+  /** Counts up with every change to any note, so the newest change sorts first within a day. */
+  edit_seq: number
+  /** Counts up with every note deleted, for the same reason. It stays when the note comes back. */
+  trash_seq: number
+  /** 1 once the note was changed after it was made. */
+  written: 0 | 1
 }
 
 /** The title and content an editor save started from. */
@@ -32,8 +37,6 @@ export interface Task {
   title: string
   status: TaskStatus
   due_date: string | null // ISO UTC
-  created_at: string
-  completed_at: string | null
 }
 
 /** An open checkbox from a live note, with that note's title for Today. */
@@ -45,7 +48,6 @@ export interface Deck {
   id: number
   notebook_id: number
   name: string
-  created_at: string
   /** The note this deck is synced from, or null for a deck made by hand. */
   note_id: number | null
   card_count: number
@@ -59,7 +61,10 @@ export interface Card {
   back: string
   /** Days until the next review, as last scheduled. */
   interval_days: number
+  /** The day the card is due, `YYYY-MM-DD`. */
   next_review_date: string
+  /** The order of cards due on one day: 0 for a scheduled one, then up in the order they were added or missed. */
+  due_seq: number
   /** FSRS memory state (v0.4.0+). Null on a card that has never been reviewed. */
   stability: number | null
   difficulty: number | null

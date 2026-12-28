@@ -60,10 +60,10 @@ function carryIds(typed: DocJson, sent: DocJson, stored: DocJson): void {
 /**
  * Writes a note as it was being typed when the app ends, with no page left to ask. Changed by an
  * assistant meanwhile, it is merged; `own`, this window's last save, is no such change even when
- * its reply had not reached the page. Moved to the trash meanwhile, the note comes back when it was
- * typed in after that (`typedAt`); else the text is kept in it there. A note gone for good stays gone.
+ * its reply had not reached the page. In the trash now, the note comes back when it was already
+ * there while it was typed in (`typedInStay`, see trashStay); else the text is kept in it there. A note gone for good stays gone.
  */
-export function saveDraft(draft: Omit<HeldNote, 'kind'>, typedAt: number, own?: OwnWrite): void {
+export function saveDraft(draft: Omit<HeldNote, 'kind'>, typedInStay: number | null, own?: OwnWrite): void {
   withIndex(() => {
     const stored = getNote(draft.id)
     if (!stored) return
@@ -81,6 +81,6 @@ export function saveDraft(draft: Omit<HeldNote, 'kind'>, typedAt: number, own?: 
     if (content === stored.content && (title ?? '') === (stored.title ?? '')) return
     if (stored.deleted_at) restoreNote(draft.id)
     saveNoteWithTasks(draft.id, stored.notebook_id, { title, content }, extractNoteTaskItems(JSON.parse(content) as Record<string, unknown>))
-    if (stored.deleted_at && typedAt <= Date.parse(stored.deleted_at)) trashAgain(draft.id, stored.deleted_at)
+    if (stored.deleted_at && stored.trash_seq !== typedInStay) trashAgain(stored)
   }, true)
 }
