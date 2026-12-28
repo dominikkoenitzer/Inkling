@@ -92,7 +92,7 @@ CREATE TABLE flashcards (
 PRAGMA user_version = 3;
 `
 
-  it('stores the last review of a carried over card in the form the app writes', () => {
+  it('stores the day of the last review of a carried over card', () => {
     const { raw, db } = open()
     raw.exec(V3)
     raw.exec(`INSERT INTO flashcard_decks (id, name) VALUES (1, 'Cells')`)
@@ -103,11 +103,11 @@ PRAGMA user_version = 3;
 
     migrate(db)
 
-    expect(version(raw)).toBe(14)
+    expect(version(raw)).toBe(15)
     expect(raw.prepare(`SELECT id, state, last_review, next_review_date FROM flashcards ORDER BY id`).all()).toEqual([
-      { id: 1, state: 'review', last_review: '2026-10-22T12:00:00.000Z', next_review_date: '2026-10-25T12:00:00.000Z' },
-      { id: 2, state: 'review', last_review: '2026-10-20T12:00:00.000Z', next_review_date: '2026-10-25 12:00:00' },
-      { id: 3, state: 'new', last_review: null, next_review_date: '2026-10-25 12:00:00' }
+      { id: 1, state: 'review', last_review: '2026-10-22', next_review_date: '2026-10-25' },
+      { id: 2, state: 'review', last_review: '2026-10-20', next_review_date: '2026-10-25' },
+      { id: 3, state: 'new', last_review: null, next_review_date: '2026-10-25' }
     ])
   })
 })
@@ -125,7 +125,7 @@ describe('migrate to v11', () => {
 
     migrate(db)
 
-    expect(version(raw)).toBe(14)
+    expect(version(raw)).toBe(15)
     expect(columns(raw, 'flashcard_decks')).toContain('note_id')
     expect(columns(raw, 'flashcards')).toEqual(expect.arrayContaining(['source_line', 'cloze']))
     expect(raw.prepare(`SELECT * FROM flashcards WHERE id = 1`).get()).toMatchObject({
@@ -158,7 +158,7 @@ describe('migrate to v11', () => {
     const fresh = open()
     migrate(fresh.db)
 
-    expect(version(fresh.raw)).toBe(14)
+    expect(version(fresh.raw)).toBe(15)
     for (const table of ['flashcard_decks', 'flashcards']) {
       expect(columns(fresh.raw, table)).toEqual(columns(upgraded.raw, table))
     }
@@ -168,7 +168,7 @@ describe('migrate to v11', () => {
     const { raw, db } = open()
     migrate(db)
     migrate(db)
-    expect(version(raw)).toBe(14)
+    expect(version(raw)).toBe(15)
   })
 })
 
@@ -189,7 +189,7 @@ describe('migrate to v12', () => {
 
     migrate(db)
 
-    expect(version(raw)).toBe(14)
+    expect(version(raw)).toBe(15)
     expect(columns(raw, 'flashcards')).toContain('external_id')
     expect(raw.prepare(`SELECT * FROM flashcards WHERE id = 1`).get()).toMatchObject({
       front: 'Osmosis',
@@ -237,7 +237,7 @@ describe('migrate to v13', () => {
 
     migrate(db)
 
-    expect(version(raw)).toBe(14)
+    expect(version(raw)).toBe(15)
     expect(raw.prepare(`SELECT source_id FROM search_index WHERE search_index MATCH '"photosynthesis"*'`).all()).toEqual([{ source_id: '1' }])
     expect(indexed(raw)).toEqual([
       { title: 'Plants', content_text: 'Photosynthesis', source_type: 'note', source_id: '1' },
@@ -253,7 +253,7 @@ describe('migrate to v13', () => {
     raw.exec(`PRAGMA user_version = 12`)
     migrate(db)
 
-    expect(version(raw)).toBe(14)
+    expect(version(raw)).toBe(15)
     expect(indexed(raw)).toEqual(once)
   })
 })
@@ -328,6 +328,8 @@ PRAGMA user_version = 13;
     return opened
   }
   const tasks = (raw: DatabaseSync): unknown[] => raw.prepare(`SELECT * FROM tasks ORDER BY id`).all()
+  /** The rows without the two times schema 15 drops. */
+  const untimed = (rows: unknown[]): unknown[] => (rows as Array<Record<string, unknown>>).map(({ created_at: _made, completed_at: _done, ...rest }) => rest)
   const tasksSql = (raw: DatabaseSync): string => (raw.prepare(`SELECT sql FROM sqlite_master WHERE name = 'tasks'`).get() as { sql: string }).sql
   const indexes = (raw: DatabaseSync): unknown[] =>
     raw.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tasks' ORDER BY name`).all()
@@ -338,14 +340,14 @@ PRAGMA user_version = 13;
 
   it('rebuilds tasks with AUTOINCREMENT and keeps every row, id, link and index', () => {
     const { raw, db } = v13()
-    const rows = tasks(raw)
+    const rows = untimed(tasks(raw))
     const taskLinks = links(raw, 'tasks')
     const sessionLinks = links(raw, 'focus_sessions')
     const named = indexes(raw)
 
     migrate(db)
 
-    expect(version(raw)).toBe(14)
+    expect(version(raw)).toBe(15)
     expect(tasksSql(raw)).toMatch(/id INTEGER PRIMARY KEY AUTOINCREMENT/)
     expect(tasks(raw)).toEqual(rows)
     expect(links(raw, 'tasks')).toEqual(taskLinks)
@@ -409,7 +411,7 @@ PRAGMA user_version = 13;
     raw.exec(`PRAGMA user_version = 13`)
     migrate(db)
 
-    expect(version(raw)).toBe(14)
+    expect(version(raw)).toBe(15)
     expect({ rows: tasks(raw), sql: tasksSql(raw), named: indexes(raw), seq: raw.prepare(`SELECT * FROM sqlite_sequence`).all() }).toEqual(once)
     expect(foreignKeys(raw)).toBe(1)
   })
@@ -518,7 +520,7 @@ describe('an upgrade while the assistant writes', () => {
     try {
       const outcomes = whileAssistantWrites(raw, assistant, () => migrate(db))
 
-      expect(version(raw)).toBe(14)
+      expect(version(raw)).toBe(15)
       expect(outcomes.length).toBeGreaterThan(1)
       expect(outcomes).not.toContain('wrote')
       // The write that waited lands once the upgrade is done.
@@ -532,6 +534,9 @@ describe('an upgrade while the assistant writes', () => {
 describe('the theme of a database without one', () => {
   const theme = (raw: DatabaseSync): unknown => (raw.prepare(`SELECT value FROM settings WHERE key = 'theme'`).get() as { value: string } | undefined)?.value
 
+  /** The times a library had until schema 15, and no theme. */
+  const TIMES = `ALTER TABLE notebooks ADD COLUMN created_at DATETIME; ALTER TABLE notes ADD COLUMN created_at DATETIME; DELETE FROM settings`
+
   it('is light in a database made fresh', () => {
     const { raw, db } = open()
     migrate(db)
@@ -541,7 +546,7 @@ describe('the theme of a database without one', () => {
   it('stays dark for data from before 0.8.0, which read a missing theme as dark', () => {
     const { raw, db } = open()
     migrate(db)
-    raw.exec(`DELETE FROM settings`)
+    raw.exec(TIMES)
     raw.exec(`INSERT INTO notebooks (name, color, created_at) VALUES ('My Notebook', 'teal', '2026-09-20 08:00:00')`)
     raw.exec(`INSERT INTO notes (notebook_id, content, created_at) VALUES (1, '{}', '2026-09-21T08:00:00.000Z')`)
 
@@ -553,7 +558,7 @@ describe('the theme of a database without one', () => {
   it('is light for data 0.8 made, and a chosen theme is never changed', () => {
     const { raw, db } = open()
     migrate(db)
-    raw.exec(`DELETE FROM settings`)
+    raw.exec(TIMES)
     raw.exec(`INSERT INTO notebooks (name, color, created_at) VALUES ('Notes', 'teal', '2026-10-11 08:00:00')`)
     settleTheme(db)
     expect(theme(raw)).toBe('light')
@@ -633,9 +638,8 @@ describe('the startup backup', () => {
     const { dir, raw } = folder(true)
     try {
       openDb(dir)
-      const now = kept(dir)
-      expect(now.slice(0, 4)).toEqual(earlier.slice(1))
-      expect(now[4]).toMatch(/^inkling-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db$/)
+      // The oldest copy with a time in its name goes; the new one is numbered.
+      expect(kept(dir)).toEqual(['inkling-1.db', ...earlier.slice(1)])
     } finally {
       raw.close()
       rmSync(dir, { recursive: true, force: true })
@@ -644,17 +648,15 @@ describe('the startup backup', () => {
 
   it('keeps pruning past an old copy it cannot remove', () => {
     const { dir, raw } = folder(true)
-    // Sorts first and cannot be unlinked, like a copy open in another program.
-    mkdirSync(join(dir, 'backups', 'inkling-0.db'))
+    // Oldest of all and cannot be unlinked, like a copy open in another program.
+    const stuck = 'inkling-2026-01-01T00-00-00.db'
+    mkdirSync(join(dir, 'backups', stuck))
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
       openDb(dir)
       expect(quiet).not.toHaveBeenCalledWith('backup failed', expect.anything())
       expect(quiet).toHaveBeenCalledWith('removing an old backup failed', expect.any(Error))
-      const now = kept(dir)
-      expect(now.slice(0, 5)).toEqual(['inkling-0.db', ...earlier.slice(1)])
-      expect(now[5]).toMatch(/^inkling-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db$/)
-      expect(now).toHaveLength(6)
+      expect(kept(dir)).toEqual(['inkling-1.db', stuck, ...earlier.slice(1)])
     } finally {
       quiet.mockRestore()
       raw.close()
@@ -889,9 +891,7 @@ describe('the startup backup', () => {
     for (const f of earlier.slice(1)) raw.prepare('VACUUM INTO ?').run(join(dir, 'backups', f))
     try {
       openDb(dir)
-      const now = kept(dir)
-      expect(now).toHaveLength(5)
-      expect(now.slice(0, 4)).toEqual([earlier[0], ...earlier.slice(2)])
+      expect(kept(dir)).toEqual(['inkling-1.db', earlier[0], ...earlier.slice(2)])
     } finally {
       raw.close()
       rmSync(dir, { recursive: true, force: true })
@@ -912,7 +912,7 @@ describe('the startup backup', () => {
     try {
       openDb(dir)
       expect(quiet).not.toHaveBeenCalled()
-      expect(kept(dir)).toEqual([busy, expect.stringMatching(/^inkling-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db$/)])
+      expect(kept(dir)).toEqual([busy, 'inkling-1.db'])
     } finally {
       remove.mockRestore()
       quiet.mockRestore()

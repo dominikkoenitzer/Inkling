@@ -105,27 +105,29 @@ describe('listNotes', () => {
     const b = tools.createNote({ title: 'New' })
     const c = repos.createNote({ notebook_id: repos.homeNotebookId(), title: null })
     const gone = tools.createNote({ title: 'Trashed' })
-    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-01-01T00:00:00.000Z', a.id)
-    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-03-01T00:00:00.000Z', b.id)
-    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-02-01T00:00:00.000Z', c.id)
+    // All on one day: the untitled one was edited after Old, then New.
+    raw.prepare(`UPDATE notes SET updated_at = '2026-03-01'`).run()
+    for (const [seq, id] of [[1, a.id], [2, c.id], [3, b.id]]) raw.prepare(`UPDATE notes SET edit_seq = ? WHERE id = ?`).run(seq, id)
     repos.removeNote(gone.id)
 
     const { notes } = tools.listNotes({})
     expect(notes.map((n) => n.title)).toEqual(['New', 'Untitled', 'Old'])
-    expect(notes[0]).toEqual({ id: b.id, title: 'New', updatedAt: '2026-03-01T00:00:00.000Z' })
+    expect(notes[0]).toEqual({ id: b.id, title: 'New', updatedAt: '2026-03-01' })
     expect(tools.listNotes({ limit: 2 }).notes.map((n) => n.id)).toEqual([b.id, c.id])
   })
 
-  it('reads a date alone as the start of the local day', () => {
+  it('takes a time as the local day it falls on', () => {
     const zone = process.env.TZ
     process.env.TZ = 'Europe/Zurich'
     try {
       const before = tools.createNote({ title: 'Before midnight' })
       const after = tools.createNote({ title: 'After midnight' })
-      raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-10-22T21:30:00.000Z', before.id)
-      raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-10-22T22:30:00.000Z', after.id)
+      raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-10-22', before.id)
+      raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-10-23', after.id)
       expect(tools.listNotes({ changedSince: '2026-10-23' }).notes.map((n) => n.title)).toEqual(['After midnight'])
-      expect(tools.listNotes({ changedSince: '2026-10-22T23:00:00Z' }).notes).toEqual([])
+      expect(tools.listNotes({ changedSince: '2026-10-22T23:00:00Z' }).notes.map((n) => n.title)).toEqual(['After midnight'])
+      expect(tools.listNotes({ changedSince: '2026-10-22T21:30:00Z' }).notes.map((n) => n.title)).toEqual(['After midnight', 'Before midnight'])
+      expect(tools.listNotes({ changedSince: '2026-10-24' }).notes).toEqual([])
       expect(() => tools.listNotes({ changedSince: '2026-02-30' })).toThrow(/not a date/)
     } finally {
       if (zone === undefined) delete process.env.TZ
@@ -162,7 +164,6 @@ describe('createNote', () => {
       ['Buy agar', 'todo'],
       ['Book the lab', 'done']
     ])
-    expect(rows[1].completed_at).toBeTruthy()
     const doc = stored(note.id)
     expect(taskItems(doc).map((n) => [n.attrs?.taskId, n.attrs?.checked])).toEqual([
       [rows[0].id, false],
@@ -602,14 +603,13 @@ describe('addFlashcards', () => {
 const PLAN = '# Plan\n\nIntro\n\n## Week 1\n\nRead chapter 1\n- [ ] Buy agar\n- [ ] Book the lab\n\n## Week 2\n\n- [ ] Write it up\n\n### Notes\n\nSmall print'
 
 describe('listNotes paging, recent changes and the trash', () => {
-  it('pages, filters by change time and lists the trash', () => {
+  it('pages, filters by change day and lists the trash', () => {
     const a = tools.createNote({ title: 'A' })
     const b = tools.createNote({ title: 'B' })
     const c = tools.createNote({ title: 'C' })
-    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-01-01T00:00:00.000Z', a.id)
-    // B at the start of 1 February in the zone the tests run in, where a date alone begins.
-    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run(new Date(2026, 1, 1).toISOString(), b.id)
-    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-03-01T00:00:00.000Z', c.id)
+    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-01-01', a.id)
+    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-02-01', b.id)
+    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-03-01', c.id)
 
     expect(tools.listNotes({ limit: 2 })).toMatchObject({ more: true })
     expect(tools.listNotes({ limit: 2, offset: 2 })).toEqual({ notes: [expect.objectContaining({ id: a.id })], more: false })
@@ -621,27 +621,22 @@ describe('listNotes paging, recent changes and the trash', () => {
     expect(tools.listNotes({ inTrash: true }).notes).toEqual([expect.objectContaining({ id: b.id, title: 'B', deletedAt: expect.any(String) })])
   })
 
-  it('filters by the change time in either stored form', () => {
-    const early = tools.createNote({ title: 'Early' })
-    const late = tools.createNote({ title: 'Late' })
-    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-10-23T05:30:00.000Z', early.id)
-    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-10-23 06:00:00', late.id)
-
-    expect(tools.listNotes({ changedSince: '2026-10-23T06:00:00Z' }).notes.map((n) => n.title)).toEqual(['Late'])
-    expect(tools.listNotes({ changedSince: '2026-10-23T05:45:00+00:00' }).notes.map((n) => n.title)).toEqual(['Late'])
-    expect(tools.listNotes({ changedSince: '2026-10-23T06:00:01Z' }).notes).toEqual([])
-    // A date alone is local midnight, so the day before both stamps takes in both in any zone.
-    expect(tools.listNotes({ changedSince: '2026-10-22' }).notes.map((n) => n.title).sort()).toEqual(['Early', 'Late'])
+  it('lists the note deleted last first, also within one day', () => {
+    const [a, b, c] = ['A', 'B', 'C'].map((title) => tools.createNote({ title }).id)
+    for (const id of [b, c, a]) tools.deleteNote({ id })
+    expect(tools.listNotes({ inTrash: true }).notes.map((n) => n.title)).toEqual(['A', 'C', 'B'])
+    // Back and deleted again, it was deleted last.
+    tools.restoreNote({ id: c })
+    expect(tools.listNotes({ inTrash: true }).notes.map((n) => n.title)).toEqual(['A', 'B'])
+    tools.deleteNote({ id: c })
+    expect(tools.listNotes({ inTrash: true }).notes.map((n) => n.title)).toEqual(['C', 'A', 'B'])
   })
 
-  it('lists the latest change first in either stored form', () => {
-    const early = tools.createNote({ title: 'Early' })
-    const late = tools.createNote({ title: 'Late' })
-    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-10-23T05:30:00.000Z', early.id)
-    raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run('2026-10-23 06:00:00', late.id)
-
-    expect(tools.listNotes({}).notes.map((n) => n.title)).toEqual(['Late', 'Early'])
-    expect(tools.listNotes({ limit: 1 }).notes.map((n) => n.title)).toEqual(['Late'])
+  it('puts a restored note back where its last change has it', () => {
+    const [a, b] = ['A', 'B'].map((title) => tools.createNote({ title }).id)
+    tools.deleteNote({ id: a })
+    tools.restoreNote({ id: a })
+    expect(tools.listNotes({}).notes.map((n) => n.id)).toEqual([b, a])
   })
 })
 
@@ -884,11 +879,12 @@ describe('listDueFlashcards and gradeFlashcard', () => {
     expect(() => tools.gradeFlashcard({ id: 999, grade: 'good' })).toThrow(/no flashcard with id 999/)
   })
 
-  it('orders cards from several decks by their due time in either stored form', () => {
+  it('orders cards from several decks by their due day and then by the counter', () => {
     const six = tools.addFlashcards({ deckName: 'Cells', cards: [{ front: 'six', back: '1' }] })
     const five = tools.addFlashcards({ deckName: 'Plants', cards: [{ front: 'five', back: '2' }] })
-    raw.prepare(`UPDATE flashcards SET next_review_date = ? WHERE deck_id = ?`).run('2026-10-23 06:00:00', six.deckId)
-    raw.prepare(`UPDATE flashcards SET next_review_date = ? WHERE deck_id = ?`).run('2026-10-23T05:00:00.000Z', five.deckId)
+    raw.prepare(`UPDATE flashcards SET next_review_date = ? WHERE deck_id = ?`).run('2026-10-23', six.deckId)
+    raw.prepare(`UPDATE flashcards SET next_review_date = ? WHERE deck_id = ?`).run('2026-10-23', five.deckId)
+    raw.prepare(`UPDATE flashcards SET due_seq = 9 WHERE deck_id = ?`).run(six.deckId)
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-23T08:00:00.000Z'))
     try {

@@ -24,7 +24,7 @@ const { registerIpc } = await import('../src/main/ipc')
 const { saveBeforeClose, saveHeldEdits, windowOpened } = await import('../src/main/heldEdits')
 const { loadSchema } = await import('../src/main/drafts')
 const { addCard, createDeck, listCards, listDecks, removeCard, removeDeck } = await import('../src/main/repos/flashcards')
-const { getNote, removeNote, updateNote } = await import('../src/main/repos/notes')
+const { getNote, removeNote, restoreNote, updateNote } = await import('../src/main/repos/notes')
 const { openTasks } = await import('../src/main/repos/tasks')
 const { searchQuery } = await import('../src/main/repos/search')
 
@@ -180,7 +180,6 @@ describe('a note still being typed when the app ends', () => {
 
   it('comes back from the trash when typed in after the move', () => {
     removeNote(id)
-    raw.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), id)
     typed('alpha bravo', 'end')
     expect(saveHeldEdits()).toBe(true)
     expect(getNote(id)!.deleted_at).toBeNull()
@@ -189,13 +188,24 @@ describe('a note still being typed when the app ends', () => {
 
   it('stays in the trash with its text when it was only typed in before the move', () => {
     typed('alpha bravo', 'end')
-    const since = new Date(Date.now() + 1000).toISOString()
     removeNote(id)
-    raw.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').run(since, id)
+    raw.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').run('2026-12-01', id)
+    const { trash_seq } = getNote(id)!
     expect(saveHeldEdits()).toBe(true)
-    expect(getNote(id)!.deleted_at).toBe(since)
+    // Its days there and its place among the deleted notes stay.
+    expect(getNote(id)).toMatchObject({ deleted_at: '2026-12-01', trash_seq })
     expect(text(id)[0]).toBe('alpha bravo')
     expect(searchQuery('bravo')).toEqual([])
+  })
+
+  it('stays in the trash when it was restored and moved there again after it was typed in', () => {
+    removeNote(id)
+    typed('alpha bravo', 'end')
+    restoreNote(id)
+    removeNote(id)
+    expect(saveHeldEdits()).toBe(true)
+    expect(getNote(id)!.deleted_at).not.toBeNull()
+    expect(text(id)[0]).toBe('alpha bravo')
   })
 
   it('stays deleted when this window deleted it, until it is live again', () => {
