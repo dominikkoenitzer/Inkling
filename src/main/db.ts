@@ -166,7 +166,7 @@ export function openDb(dir: string): Database.Database {
   if ((db.pragma('user_version', { simple: true }) as number) < CURRENT_VERSION) {
     db.close()
     db = null
-    throw new NoBackupError()
+    throw new NoBackupError(backups)
   }
   compactIfMoved(db)
   try {
@@ -200,8 +200,10 @@ class MissingDataError extends Error {
 
 /** The backup before a step that cannot be undone failed, so the data stays as it was. */
 class NoBackupError extends Error {
-  constructor() {
-    super('Inkling could not make a backup before updating your data, so it left the data as it was.')
+  constructor(backups: string) {
+    super(
+      `Inkling could not make a backup before updating your data, so it left the data as it was. Check that the disk has free space and that Inkling can write to ${backups}, then start it again.`
+    )
   }
 }
 
