@@ -142,7 +142,8 @@ const ROWS = `
     (6, 1, 'Unreadable', '${note('f')}', 'not a date', 'not a date', NULL),
     (7, 1, 'Deleted second', '${note('g')}', '2026-10-11 08:31:10', '2026-10-13T08:31:11.000Z', '2026-11-03T07:45:12.000Z'),
     (8, 1, 'Deleted first', '${note('h')}', '2026-10-11 08:31:13', '2026-10-13T08:31:14.000Z', '2026-11-03T06:45:15.000Z'),
-    (9, 1, 'Deleted last', '${note('i')}', '2026-10-11 08:31:16', '2026-10-13T08:31:17.000Z', '2026-11-03T08:45:18.000Z');
+    (9, 1, 'Deleted last', '${note('i')}', '2026-10-11 08:31:16', '2026-10-13T08:31:17.000Z', '2026-11-03T08:45:18.000Z'),
+    (10, 1, 'Deleted with it', '${note('j')}', '2026-10-11 08:31:18', '2026-10-13T08:31:19.000Z', '2026-11-03T08:45:18.000Z');
   INSERT INTO tasks (id, notebook_id, note_id, title, status, due_date, created_at, completed_at) VALUES
     (1, 1, 3, 'from tie two', 'todo', NULL, '2026-10-12 13:02:19', NULL),
     (2, 1, 2, 'from tie one', 'todo', NULL, '2026-10-12 13:02:20', NULL),
@@ -263,7 +264,9 @@ describe('the step to days: the backup before it', () => {
     } catch (err) {
       thrown = err
     }
-    expect(startFailure(thrown)).toBe('Inkling could not make a backup before updating your data, so it left the data as it was.')
+    expect(startFailure(thrown)).toBe(
+      `Inkling could not make a backup before updating your data, so it left the data as it was. Check that the disk has free space and that Inkling can write to ${join(dir, 'backups')}, then start it again.`
+    )
     expect(opened.every((raw) => !raw.isOpen)).toBe(true)
     look(join(dir, 'inkling.db'), (raw) => {
       expect(version(raw)).toBe(14)
@@ -316,7 +319,8 @@ describe('the step to days: what is left', () => {
       { id: 6, changed: 'not a date', deleted: null },
       { id: 7, changed: '2026-10-13', deleted: '2026-11-03' },
       { id: 8, changed: '2026-10-13', deleted: '2026-11-03' },
-      { id: 9, changed: '2026-10-13', deleted: '2026-11-03' }
+      { id: 9, changed: '2026-10-13', deleted: '2026-11-03' },
+      { id: 10, changed: '2026-10-13', deleted: '2026-11-03' }
     ])
     expect(raw.prepare(`SELECT id, next_review_date AS due, last_review AS last FROM flashcards ORDER BY id`).all()).toEqual([
       { id: 1, due: '2026-11-04', last: null },
@@ -414,7 +418,7 @@ describe('the step to days: every order', () => {
   it('is the same after it as before, ties included', () => {
     library()
     const before = look(join(dir, 'inkling.db'), (raw) => Object.fromEntries(Object.entries(ORDERS_095).map(([k, sql]) => [k, ids(raw.prepare(sql).all())])))
-    expect(before).toEqual({ notes: [1, 3, 2, 4, 5, 6], todos: [6, 5, 1, 2, 3, 4], trash: [9, 7, 8], cards: [6, 5, 7, 2, 3, 4, 1] })
+    expect(before).toEqual({ notes: [1, 3, 2, 4, 5, 6], todos: [6, 5, 1, 2, 3, 4], trash: [10, 9, 7, 8], cards: [6, 5, 7, 2, 3, 4, 1] })
     start()
     expect({
       notes: ids(repos.listNotes()),
@@ -432,7 +436,7 @@ describe('the step to days: every order', () => {
     expect(ids(repos.listNotes())).toEqual([4, 1, 3, 2, 5, 6])
     expect(ids(repos.openTasks())).toEqual([6, 4, 5, 1, 2, 3])
     repos.removeNote(1)
-    expect(ids(tools.listNotes({ inTrash: true }).notes)).toEqual([1, 9, 7, 8])
+    expect(ids(tools.listNotes({ inTrash: true }).notes)).toEqual([1, 10, 9, 7, 8])
   })
 
   it('keeps cards of one day as they were added and missed, after those due from its start', () => {
@@ -461,7 +465,7 @@ describe('the step to days: once, and whole', () => {
     library(from)
     const raw = start()
     expect(version(raw)).toBe(15)
-    expect(raw.prepare(`SELECT COUNT(*) AS n FROM notes`).get()).toEqual({ n: 9 })
+    expect(raw.prepare(`SELECT COUNT(*) AS n FROM notes`).get()).toEqual({ n: 10 })
     expect(clockTimes(raw)).toEqual([])
   })
 
