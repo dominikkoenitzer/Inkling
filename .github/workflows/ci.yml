@@ -83,6 +83,25 @@ jobs:
             echo changed=true >> "$GITHUB_OUTPUT"
           fi
 
+  # Windows keeps a creation time that only a Windows run can check; this runs just that test file.
+  backup-day:
+    name: Backup day (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Backup day test
+        run: bun run test test/backupNames.test.ts
+
   smoke:
     name: Smoke (end to end)
     runs-on: ubuntu-latest
