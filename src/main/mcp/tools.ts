@@ -5,7 +5,7 @@
  */
 import { getDb } from '../db'
 import * as repos from '../repos'
-import { localDay, storedTime } from '@shared/day'
+import { localDay } from '@shared/day'
 import { tiptapDocToMarkdown } from '@shared/markdown'
 import { markdownToDoc } from '@shared/markdownToDoc'
 import { extractNoteTaskItems, stampTaskIds } from '@shared/noteTasks'
@@ -101,14 +101,14 @@ function saveWithTasks(note: Note, doc: Doc, remember = true): { note: Note; tod
 
 const summary = (n: Note): NoteSummary => ({ id: n.id, title: titleOf(n), updatedAt: n.updated_at })
 
-/** Reads a date or date-time the assistant gave, as the UTC ISO string rows are stamped with. */
-function isoFrom(value: string, field: string): string {
+/** Reads a date or date-time the assistant gave, as the local day rows keep. */
+function dayFrom(value: string, field: string): string {
   // A date alone is the start of that local day, as the dates `today` gives; Date.parse would take UTC.
   const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim())
   const local = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : null
   const t = local ? (localDay(local) === day![0] ? local.getTime() : NaN) : Date.parse(value)
   if (Number.isNaN(t)) throw new Error(`${field} is not a date. Use ISO 8601, like 2026-10-16 or 2026-10-16T08:00:00Z.`)
-  return new Date(t).toISOString()
+  return localDay(new Date(t))
 }
 
 /* ---------------------------------- Notes --------------------------------- */
@@ -135,12 +135,12 @@ export function listNotes(input: { limit?: number; offset?: number; changedSince
 } {
   const limit = input.limit ?? 50
   const offset = input.offset ?? 0
-  const since = input.changedSince !== undefined ? Date.parse(isoFrom(input.changedSince, 'changedSince')) : null
+  const since = input.changedSince !== undefined ? dayFrom(input.changedSince, 'changedSince') : null
   const rows = input.inTrash
-    ? (getDb().prepare(`SELECT * FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`).all() as Note[])
+    ? (getDb().prepare(`SELECT * FROM notes WHERE deleted_at IS NOT NULL ORDER BY trash_seq DESC, id DESC`).all() as Note[])
     : repos.listNotes()
-  // Compared as times: rows hold either the ISO form or SQLite's own.
-  const picked = since !== null ? rows.filter((n) => storedTime(n.updated_at) >= since) : rows
+  // Rows keep only the day of a change, so a time given counts from the start of its day. A day that cannot be read is left out.
+  const picked = since !== null ? rows.filter((n) => /^\d{4}-\d{2}-\d{2}$/.test(n.updated_at) && n.updated_at >= since) : rows
   const page = picked.slice(offset, offset + limit)
   return {
     notes: page.map((n) => (input.inTrash ? { ...summary(n), deletedAt: n.deleted_at! } : summary(n))),
@@ -338,7 +338,7 @@ export function listDueFlashcards(input: { deckId?: number; limit?: number }): {
   const names = new Map(picked.map((d) => [d.id, d.name]))
   const due = picked
     .flatMap((d) => repos.dueCards(d.id))
-    .sort((a, b) => storedTime(a.next_review_date) - storedTime(b.next_review_date) || a.id - b.id)
+    .sort((a, b) => a.next_review_date.localeCompare(b.next_review_date) || a.due_seq - b.due_seq || a.id - b.id)
   return {
     cards: due.slice(0, input.limit ?? 20).map((c) => ({
       id: c.id,

@@ -1,5 +1,6 @@
 import { getDb } from '../db'
-import { now } from './dates'
+import { localDay, today } from './dates'
+import { TOUCH } from './notes'
 import { ftsDelete, ftsUpsert, withIndex } from './search'
 import { getSetting } from './settings'
 import { RATINGS, parseParams, schedule } from '@shared/fsrs'
@@ -10,33 +11,36 @@ import type { Card, Deck, NoteCardLine, ReviewGrade } from '@shared/types'
 /** A deck made from a note that is in the trash: hidden with the note until it comes back. */
 const TRASHED_DECK = `EXISTS (SELECT 1 FROM notes n WHERE n.id = d.note_id AND n.deleted_at IS NOT NULL)`
 
-/** A due time compared as a time: rows hold it as ISO or in SQLite's own form, which sort apart as text. */
-const DUE = `julianday(c.next_review_date)`
+/** The day a card is due, null when unreadable, so such a card never comes up. */
+const DUE = `date(c.next_review_date)`
+
+/** The next place among the cards due on one day, see `Card.due_seq`. */
+const NEXT_DUE_SEQ = `(SELECT COALESCE(MAX(due_seq), 0) + 1 FROM flashcards)`
 
 const DECK_ROWS = `
     SELECT d.*,
       (SELECT COUNT(*) FROM flashcards c WHERE c.deck_id = d.id) AS card_count,
-      (SELECT COUNT(*) FROM flashcards c WHERE c.deck_id = d.id AND ${DUE} <= julianday(?)) AS due_count
+      (SELECT COUNT(*) FROM flashcards c WHERE c.deck_id = d.id AND ${DUE} <= ?) AS due_count
     FROM flashcard_decks d`
 
 export function listDecks(notebookId?: number): Deck[] {
-  const nowIso = now()
+  const day = today()
   const base = `${DECK_ROWS} WHERE NOT ${TRASHED_DECK}`
   if (notebookId !== undefined) {
-    return getDb().prepare(`${base} AND d.notebook_id = ? ORDER BY d.id`).all(nowIso, notebookId) as Deck[]
+    return getDb().prepare(`${base} AND d.notebook_id = ? ORDER BY d.id`).all(day, notebookId) as Deck[]
   }
-  return getDb().prepare(`${base} ORDER BY d.id`).all(nowIso) as Deck[]
+  return getDb().prepare(`${base} ORDER BY d.id`).all(day) as Deck[]
 }
 
 function getDeck(id: number): Deck {
-  return getDb().prepare(`${DECK_ROWS} WHERE d.id = ?`).get(now(), id) as Deck
+  return getDb().prepare(`${DECK_ROWS} WHERE d.id = ?`).get(today(), id) as Deck
 }
 
 /** Inserts a deck with its search entry and returns the new id. */
 function insertDeck(notebookId: number, name: string, noteId: number | null = null): number {
   const info = getDb()
-    .prepare(`INSERT INTO flashcard_decks (notebook_id, name, created_at, note_id) VALUES (?, ?, ?, ?)`)
-    .run(notebookId, name, now(), noteId)
+    .prepare(`INSERT INTO flashcard_decks (notebook_id, name, note_id) VALUES (?, ?, ?)`)
+    .run(notebookId, name, noteId)
   const id = Number(info.lastInsertRowid)
   ftsUpsert('deck', id, name, '')
   return id
@@ -68,9 +72,9 @@ export function dueCards(deckId: number): Card[] {
   return getDb()
     .prepare(
       `SELECT c.* FROM flashcards c JOIN flashcard_decks d ON d.id = c.deck_id
-       WHERE c.deck_id = ? AND ${DUE} <= julianday(?) AND NOT ${TRASHED_DECK} ORDER BY ${DUE}`
+       WHERE c.deck_id = ? AND ${DUE} <= ? AND NOT ${TRASHED_DECK} ORDER BY ${DUE}, c.due_seq, c.id`
     )
-    .all(deckId, now()) as Card[]
+    .all(deckId, today()) as Card[]
 }
 
 /** Adds one card, or one per cloze number when the front holds cloze markup. Returns the first. */
@@ -134,7 +138,7 @@ export function reviewCard(cardId: number, grade: ReviewGrade): Card {
   const card = db.prepare(`SELECT * FROM flashcards WHERE id = ?`).get(cardId) as Card | undefined
   if (!card) throw new Error(`card ${cardId} not found`)
 
-  // Not the module-level now(): the schedule and the log must use the same instant.
+  // One reading of the clock, so the schedule and the log keep the same day.
   const reviewedAt = new Date()
   // Fitted parameters stored by earlier versions still apply; anything unusable gives the defaults.
   const params = parseParams(getSetting('fsrs_params'))
@@ -144,19 +148,19 @@ export function reviewCard(cardId: number, grade: ReviewGrade): Card {
     reviewedAt,
     params
   )
-  const reviewedAtIso = reviewedAt.toISOString()
+  const reviewedOn = localDay(reviewedAt)
 
   const tx = db.transaction(() => {
     db.prepare(
       `UPDATE flashcards
           SET stability = ?, difficulty = ?, state = ?, last_review = ?, next_review_date = ?,
-              interval_days = ?
+              interval_days = ?, due_seq = ${result.scheduledDays === 0 ? NEXT_DUE_SEQ : '0'}
         WHERE id = ?`
     ).run(
       result.stability,
       result.difficulty,
       result.state,
-      reviewedAtIso,
+      reviewedOn,
       result.due,
       result.scheduledDays,
       cardId
@@ -171,7 +175,7 @@ export function reviewCard(cardId: number, grade: ReviewGrade): Card {
       difficulty: result.difficulty,
       elapsedDays: result.elapsedDays,
       scheduledDays: result.scheduledDays,
-      reviewedAt: reviewedAtIso
+      reviewedAt: reviewedOn
     })
   })
   tx()
@@ -236,8 +240,8 @@ function applyLine(
       continue
     }
     const info = db
-      .prepare(`INSERT INTO flashcards (deck_id, front, back, next_review_date, source_line, cloze) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(deckId, front, back, now(), lineKey, n)
+      .prepare(`INSERT INTO flashcards (deck_id, front, back, next_review_date, source_line, cloze, due_seq) VALUES (?, ?, ?, ?, ?, ?, ${NEXT_DUE_SEQ})`)
+      .run(deckId, front, back, today(), lineKey, n)
     const id = Number(info.lastInsertRowid)
     if (keyed && lineKey === null) {
       lineKey = id
@@ -268,7 +272,7 @@ function stampStoredLines(noteId: number, lines: Array<{ front: string; back: st
   } catch {
     return
   }
-  if (content !== note.content) db.prepare(`UPDATE notes SET content = ?, updated_at = ? WHERE id = ?`).run(content, now(), noteId)
+  if (content !== note.content) db.prepare(`UPDATE notes SET content = @content, ${TOUCH} WHERE id = @id`).run({ content, today: today(), id: noteId })
 }
 
 /**

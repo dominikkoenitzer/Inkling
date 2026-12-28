@@ -19,9 +19,11 @@ beforeEach(() => {
       notebook_id INTEGER,
       title TEXT,
       content TEXT NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      deleted_at DATETIME
+      updated_at DATETIME,
+      deleted_at DATETIME,
+      edit_seq INTEGER NOT NULL DEFAULT 0,
+      trash_seq INTEGER NOT NULL DEFAULT 0,
+      written INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE tasks (id INTEGER PRIMARY KEY, notebook_id INTEGER, note_id INTEGER, title TEXT, status TEXT);
     CREATE TABLE flashcard_decks (id INTEGER PRIMARY KEY, notebook_id INTEGER, name TEXT, note_id INTEGER);
@@ -66,13 +68,11 @@ describe('dropping empty notes', () => {
 
   it('a note that held text and was emptied goes to the trash, not away for good', () => {
     const held = createNote({ notebook_id: 1, content: doc('x') })
-    // Made earlier, emptied now: by Ctrl+A and Backspace, or by an assistant's edit.
-    db.prepare(`UPDATE notes SET created_at = '2026-10-01T08:00:00.000Z' WHERE id = ?`).run(held.id)
+    // Made and emptied on one day: by Ctrl+A and Backspace, or by an assistant's edit.
     updateNote(held.id, { content: doc('') })
     expect(dropIfEmpty(held.id)).toBe(true)
     expect(getNote(held.id)).toMatchObject({ content: doc(''), deleted_at: expect.any(String) })
     const later = createNote({ notebook_id: 1, content: doc('y') })
-    db.prepare(`UPDATE notes SET created_at = '2026-10-01T08:00:00.000Z' WHERE id = ?`).run(later.id)
     updateNote(later.id, { content: doc('') })
     expect(dropEmptyNotes()).toBe(1)
     expect(getNote(later.id)?.deleted_at).toEqual(expect.any(String))

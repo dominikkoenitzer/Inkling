@@ -1,6 +1,8 @@
-/** Rows are stamped in UTC; a "day" is the user's own calendar, see `localDay`. */
+/** Rows keep the day something was done, never the time: `YYYY-MM-DD` in the user's own calendar. */
 
-export { localDay } from '@shared/day'
+import { localDay } from '@shared/day'
 
-/** Now, as the UTC ISO string every timestamp column stores. */
-export const now = (): string => new Date().toISOString()
+export { localDay }
+
+/** Today, as every day column stores it. */
+export const today = (): string => localDay()

@@ -8,7 +8,7 @@ import type { Note, NoteBase } from '@shared/types'
  * session without asking the page, and a closing page cannot stay open when its save fails, so
  * the edits are written from here then.
  */
-const held = new Map<string, HeldEdit & { at: number }>()
+const held = new Map<string, HeldEdit & { stay: number | null }>()
 /** Notes this window moved to the trash: nothing typed brings them back. */
 const removedHere = new Set<number>()
 /** The last save of each note that landed. What is typed before its reply is in still names the version before it. */
@@ -19,10 +19,20 @@ let gone = false
 const key = (kind: HeldEdit['kind'], id: number): string => `${kind} ${id}`
 const version = ({ title, content }: NoteBase): NoteBase => ({ title, content })
 
+/** Whether an assistant has the note in the trash while it is typed in. Unknown counts as no: its text is then kept there. */
+function stayOf(id: number): number | null {
+  try {
+    return repos.trashStay(id)
+  } catch (err) {
+    console.error('looking a note up in the trash failed', err)
+    return null
+  }
+}
+
 export function holdEdit(edit: HeldEdit): void {
   if (edit.kind === 'note' && removedHere.has(edit.id)) return
   refused = false
-  held.set(key(edit.kind, edit.id), { ...edit, at: Date.now() })
+  held.set(key(edit.kind, edit.id), { ...edit, stay: edit.kind === 'note' ? stayOf(edit.id) : null })
 }
 
 /** Forgets an edit: its field saved it, dropped it, or holds nothing that can be saved. */
@@ -71,7 +81,7 @@ export function saveHeldEdits(last = true): boolean {
     if (failed && !last && edit.kind === 'note') continue
     try {
       if (edit.kind === 'card') repos.updateCard(edit.id, edit.front, edit.back)
-      else if (edit.kind === 'note') saveDraft(edit, edit.at, ownWrites.get(edit.id))
+      else if (edit.kind === 'note') saveDraft(edit, edit.stay, ownWrites.get(edit.id))
       else repos.renameDeck(edit.id, edit.name)
       held.delete(name)
     } catch (err) {

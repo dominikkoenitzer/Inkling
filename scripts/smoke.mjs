@@ -46,7 +46,7 @@ const apiChecks = `
 
     const done = await api.tasks.setDone(linked.id, true)
     const doc = JSON.stringify(JSON.parse((await api.notes.get(note.id)).content))
-    ok('ticking on Today stamps completed_at', done.status === 'done' && !!done.completed_at)
+    ok('ticking on Today marks it done', done.status === 'done')
     ok('ticking on Today ticks the box in the note', doc.includes('"checked":true'))
     ok('a ticked to-do leaves Today', !(await api.tasks.open()).some((t) => t.id === linked.id))
 

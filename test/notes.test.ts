@@ -25,9 +25,11 @@ beforeEach(() => {
       notebook_id INTEGER,
       title TEXT,
       content TEXT NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      deleted_at DATETIME
+      updated_at DATETIME,
+      deleted_at DATETIME,
+      edit_seq INTEGER NOT NULL DEFAULT 0,
+      trash_seq INTEGER NOT NULL DEFAULT 0,
+      written INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE tasks (id INTEGER PRIMARY KEY, notebook_id INTEGER, note_id INTEGER, title TEXT, status TEXT);
     CREATE TABLE flashcard_decks (id INTEGER PRIMARY KEY, notebook_id INTEGER, name TEXT, note_id INTEGER);
@@ -79,11 +81,11 @@ describe('a save whose search entry cannot be written', () => {
 })
 
 describe('listNotes', () => {
-  it('keeps the same order for notes edited in the same instant', () => {
+  it('orders notes a step to counters found with the same time by their id', () => {
     const first = createNote({ notebook_id: 1, title: 'First', content: doc('a') })
     const second = createNote({ notebook_id: 1, title: 'Second', content: doc('b') })
     const third = createNote({ notebook_id: 1, title: 'Third', content: doc('c') })
-    db.exec(`UPDATE notes SET updated_at = '2026-10-26T10:00:00.000Z'`)
+    db.exec(`UPDATE notes SET updated_at = '2026-10-26', edit_seq = 4`)
     expect(listNotes().map((n) => n.id)).toEqual([third.id, second.id, first.id])
   })
 })

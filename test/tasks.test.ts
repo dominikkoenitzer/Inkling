@@ -9,7 +9,7 @@ let db: Database.Database
 
 vi.mock('../src/main/db', () => ({ getDb: () => db }))
 
-const { createNote } = await import('../src/main/repos/notes')
+const { createNote, updateNote } = await import('../src/main/repos/notes')
 const { adoptLooseTasks, dropBlankTasks, openTasks, setTaskDone, syncNoteTasks } = await import('../src/main/repos/tasks')
 const { searchQuery } = await import('../src/main/repos/search')
 
@@ -52,17 +52,18 @@ function linkedNote(): { noteId: number; ids: number[] } {
 beforeEach(() => {
   ;({ raw, db } = openSqlite())
   raw.exec(`
-    CREATE TABLE notebooks (id INTEGER PRIMARY KEY, name TEXT, color TEXT, sort_order INTEGER DEFAULT 0, created_at DATETIME);
+    CREATE TABLE notebooks (id INTEGER PRIMARY KEY, name TEXT, color TEXT, sort_order INTEGER DEFAULT 0);
     INSERT INTO notebooks (id, name, color) VALUES (1, 'Notes', 'teal'), (2, 'Maths', 'teal');
     CREATE TABLE flashcard_decks (id INTEGER PRIMARY KEY, notebook_id INTEGER, name TEXT, note_id INTEGER);
     CREATE TABLE notes (
       id INTEGER PRIMARY KEY, notebook_id INTEGER, title TEXT, content TEXT NOT NULL,
-      created_at DATETIME, updated_at DATETIME, deleted_at DATETIME
+      updated_at DATETIME, deleted_at DATETIME,
+      edit_seq INTEGER NOT NULL DEFAULT 0, trash_seq INTEGER NOT NULL DEFAULT 0, written INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE tasks (
       id INTEGER PRIMARY KEY, notebook_id INTEGER, note_id INTEGER REFERENCES notes(id) ON DELETE SET NULL,
       title TEXT NOT NULL, status TEXT CHECK(status IN ('todo','done')) DEFAULT 'todo',
-      due_date DATETIME, created_at DATETIME, completed_at DATETIME
+      due_date DATETIME
     );
     CREATE VIRTUAL TABLE search_index USING fts5(title, content_text, source_type UNINDEXED, source_id UNINDEXED);
   `)
@@ -112,17 +113,15 @@ describe('openTasks', () => {
     expect(openTasks()).toEqual([])
   })
 
-  it('puts the to-do of the later edited note first on the same due date, in either stored form', () => {
+  it('puts the to-do of the later edited note first on the same due date', () => {
     const due = '2026-11-02T09:00:00.000Z'
-    for (const [title, edited] of [
-      ['Early', '2026-10-23T05:30:00.000Z'],
-      ['Late', '2026-10-23 06:00:00']
-    ]) {
+    for (const title of ['Late', 'Early']) {
       const note = createNote({ notebook_id: 1, title, content: docOf(list(item(null, `Call from ${title}`))) })
       syncNoteTasks(note.id, 1, itemsOf(note.content))
-      raw.prepare(`UPDATE notes SET updated_at = ? WHERE id = ?`).run(edited, note.id)
       raw.prepare(`UPDATE tasks SET due_date = ? WHERE note_id = ?`).run(due, note.id)
     }
+    // Made first and edited last, all on one day.
+    updateNote(1, { title: 'Late' })
 
     expect(openTasks().map((t) => t.note_title)).toEqual(['Late', 'Early'])
   })

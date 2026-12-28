@@ -6,6 +6,14 @@ All notable changes to Inkling are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+- Inkling keeps the day of a review, of a note's last change and of its move to the trash, and no
+  clock time of anything you do. The first start makes a backup, then removes the times stored
+  before from the data file. If the backup fails, nothing is changed and Inkling says so.
+- A card answered Again stays due today. Before, it came due ten minutes later. The answer button and
+  the card list count in days.
+- Backups have a number in their name instead of a date and time.
+
 ## [0.9.5] - 2026-12-24
 
 ### Changed
