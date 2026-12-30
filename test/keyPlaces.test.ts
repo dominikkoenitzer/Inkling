@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { takeShortcut } from '../src/renderer/src/lib/keys'
+import { reviewKey, takeShortcut } from '../src/renderer/src/lib/keys'
 import type { AppCommand } from '../src/shared/api'
 
 /** A keydown as Chromium reports it: `key` is what the layout writes, `code` where the key sits. */
@@ -76,5 +76,31 @@ describe('takeShortcut on other keyboards', () => {
     expect(shortcut({ key: 'л', code: 'KeyK', ctrlKey: true }, true)).toEqual({ ran: [], prevented: false })
     expect(shortcut({ key: 'и', code: 'KeyB', ctrlKey: true })).toEqual({ ran: [], prevented: false })
     expect(shortcut({ key: '.', code: 'Slash', metaKey: true }, true)).toEqual({ ran: [], prevented: false })
+  })
+})
+
+describe('reviewKey on other keyboards', () => {
+  const grade = (key: string, code: string, mods: { shiftKey?: boolean; altGraph?: boolean } = {}): ReturnType<typeof reviewKey> =>
+    reviewKey({ key, code, shiftKey: !!mods.shiftKey, target: { tagName: 'BODY' } as unknown as EventTarget, getModifierState: (k) => k === 'AltGraph' && !!mods.altGraph }, true)
+
+  it('grades with the keys 1 to 4 of a French or Czech upper row', () => {
+    expect(['&', 'é', '"', "'"].map((k, i) => grade(k, `Digit${i + 1}`))).toEqual(['again', 'hard', 'good', 'easy'])
+    expect(['+', 'ě', 'š', 'č'].map((k, i) => grade(k, `Digit${i + 1}`))).toEqual(['again', 'hard', 'good', 'easy'])
+    expect(grade('1', 'Digit1', { shiftKey: true })).toBe('again')
+  })
+
+  it('grades nothing from the upper row with Shift or AltGr, beyond 4, or from a letter', () => {
+    expect(grade('!', 'Digit1', { shiftKey: true })).toBe(null)
+    expect(grade('+', 'Digit1', { shiftKey: true })).toBe(null)
+    expect(grade('~', 'Digit2', { altGraph: true })).toBe(null)
+    expect(grade('(', 'Digit5')).toBe(null)
+    expect(grade('à', 'Digit0')).toBe(null)
+    expect(grade('л', 'KeyK')).toBe(null)
+    expect(grade('a', 'KeyQ')).toBe(null)
+    expect(grade('4', 'Numpad4')).toBe('easy')
+  })
+
+  it('still only shows the answer before it is shown', () => {
+    expect(reviewKey({ key: '&', code: 'Digit1', target: null }, false)).toBe(null)
   })
 })
