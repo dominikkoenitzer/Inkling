@@ -123,6 +123,24 @@ describe('connectAssistant', () => {
     expect(states()['terminal']).toBe('on')
   })
 
+  it('keeps what a person added to the entry, and sees it as connected', () => {
+    write(cliFile(), JSON.stringify({ mcpServers: { inkling: { type: 'stdio', command: launch.command, args: ['--mcp'], env: { LOG: '1' }, timeout: 30 } } }, null, 2))
+    expect(states()['terminal']).toBe('on')
+
+    const old = { type: 'stdio', command: '/old/Inkling', args: ['--mcp'], env: { LOG: '1', INKLING_USERDATA: '/old/profile' }, timeout: 30 }
+    write(cliFile(), JSON.stringify({ mcpServers: { inkling: old } }, null, 2))
+    expect(states()['terminal']).toBe('stale')
+    connectAssistant(places, 'terminal', launch)
+    expect(read(cliFile())).toEqual({ mcpServers: { inkling: { ...old, command: launch.command, env: { LOG: '1' } } } })
+    expect(states()['terminal']).toBe('on')
+
+    const profile: Launch = { ...launch, env: { INKLING_USERDATA: '/tmp/p' } }
+    connectAssistant(places, 'terminal', profile)
+    expect(read(cliFile())).toEqual({ mcpServers: { inkling: { ...old, command: launch.command, env: { LOG: '1', INKLING_USERDATA: '/tmp/p' } } } })
+    expect(assistantStatus(places, profile)[1].state).toBe('on')
+    expect(states()['terminal']).toBe('stale')
+  })
+
   it('leaves a broken file untouched and says so', () => {
     write(cliFile(), '{ broken')
     expect(() => connectAssistant(places, 'terminal', launch)).toThrow(/not valid JSON, so it was left alone/)

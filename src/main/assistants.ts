@@ -200,6 +200,8 @@ const render = (value: unknown, indent: string, layout: Layout | null): string =
 /** Sets `key` in the object at `span` to `value`: its value text is replaced, or one member is added after the last. */
 function setMember(text: string, span: Span, key: string, value: unknown, layout: Layout): string {
   const found = memberOf(span, key)
+  // A value that already holds what it should keeps its text.
+  if (found && JSON.stringify(JSON.parse(text.slice(found.valueStart, found.valueEnd))) === JSON.stringify(value)) return text
   if (found) {
     const multi = text.slice(found.valueStart, found.valueEnd).includes('\n')
     return text.slice(0, found.valueStart) + render(value, indentAt(text, found.start), multi ? layout : null) + text.slice(found.valueEnd)
@@ -241,11 +243,12 @@ function findKey(servers: Json): string | null {
   return null
 }
 
+/** Inkling's own variables in an entry's env; any other a person added is theirs. */
+const ownEnv = (env: unknown): string =>
+  JSON.stringify(Object.entries(isObject(env) ? env : {}).filter(([k]) => k.startsWith('INKLING_')).sort())
+
 const sameLaunch = (value: unknown, l: Launch): boolean =>
-  isObject(value) &&
-  value.command === l.command &&
-  JSON.stringify(value.args) === JSON.stringify(l.args) &&
-  JSON.stringify(value.env ?? {}) === JSON.stringify(l.env ?? {})
+  isObject(value) && value.command === l.command && JSON.stringify(value.args) === JSON.stringify(l.args) && ownEnv(value.env) === ownEnv(l.env)
 
 function stateOf(t: Target, l: Launch): AssistantState {
   if (!t.installed) return 'missing'
@@ -345,8 +348,23 @@ export function connectAssistant(p: Places, id: AssistantId, l: Launch): Assista
     if (data.mcpServers !== undefined && !isObject(data.mcpServers)) throw new Error(ODD_LIST)
     const top = objectAt(text, skipSpace(text, 0))
     if (!isObject(data.mcpServers)) return setMember(text, top, 'mcpServers', { [KEY]: t.entry(l) }, layout)
-    const list = memberOf(top, 'mcpServers') as Member
-    return setMember(text, objectAt(text, list.valueStart), findKey(data.mcpServers) ?? KEY, t.entry(l), layout)
+    const servers = data.mcpServers
+    const key = findKey(servers)
+    const old = key === null ? undefined : servers[key]
+    // Every edit below falls inside the list, so where the list starts stays put.
+    const start = (memberOf(top, 'mcpServers') as Member).valueStart
+    const list = (s: string): Span => objectAt(s, start)
+    if (key === null || !isObject(old)) return setMember(text, list(text), key ?? KEY, t.entry(l), layout)
+    // Inkling's own entry: only what starts Inkling changes, and what a person added to it stays.
+    const entry = (s: string): Span => objectAt(s, (memberOf(list(s), key) as Member).valueStart)
+    const { env: _env, ...fields } = t.entry(l)
+    for (const [field, value] of Object.entries(fields)) text = setMember(text, entry(text), field, value, layout)
+    const want = l.env ?? {}
+    if (!isObject(old.env)) return Object.keys(want).length ? setMember(text, entry(text), 'env', want, layout) : text
+    const envAt = (s: string): Span => objectAt(s, (memberOf(entry(s), 'env') as Member).valueStart)
+    for (const k of Object.keys(old.env)) if (k.startsWith('INKLING_') && !(k in want)) text = removeMember(text, envAt(text), k)
+    for (const [k, v] of Object.entries(want)) text = setMember(text, envAt(text), k, v, layout)
+    return text
   })
   return assistantStatus(p, l)
 }
