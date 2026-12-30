@@ -18,6 +18,21 @@ export function dayStamp(d: Date = new Date()): string {
   return startOfDay(d).toISOString()
 }
 
+/** From this moment on the day of `d`, a stored local midnight names the next day: zones lie in UTC-12 to UTC+14, and the nearer one wins. */
+export function nextDayFrom(d: Date): Date {
+  const offset = -new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).getTimezoneOffset()
+  const from = Math.max((offset + 600) * 60_000, Math.min(offset + 720, 720) * 60_000 + 1)
+  return new Date(Math.min(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, from).getTime(), addDays(d, 1).getTime()))
+}
+
+/** A stored day restamped as local midnight of the day it names, so a day written in another zone keeps its date. */
+export function localStamp(value: string): string {
+  const t = storedTime(value)
+  if (Number.isNaN(t)) return value
+  const at = new Date(t)
+  return dayStamp(t >= nextDayFrom(at).getTime() ? addDays(at, 1) : at)
+}
+
 /** Whole calendar days from the day of `from` to the day of `to`. */
 export function daysApart(from: Date, to: Date): number {
   return Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / 86_400_000)

@@ -4,7 +4,7 @@ import { ftsDelete, ftsUpsert } from './search'
 import { getSetting } from './settings'
 import { RATINGS, parseParams, schedule } from '@shared/fsrs'
 import { clozeNumbers } from '@shared/cloze'
-import { dayStamp } from '@shared/day'
+import { dayStamp, localStamp } from '@shared/day'
 import type { Card, Deck, NoteCardLine, ReviewGrade } from '@shared/types'
 
 /** A deck made from a note that is in the trash: hidden with the note until it comes back. */
@@ -135,7 +135,7 @@ export function reviewCard(cardId: number, grade: ReviewGrade): Card {
   // Fitted parameters stored by earlier versions still apply; anything unusable gives the defaults.
   const params = parseParams(getSetting('fsrs_params'))
   const result = schedule(
-    { state: card.state ?? 'new', stability: card.stability, difficulty: card.difficulty, lastReview: card.last_review },
+    { state: card.state ?? 'new', stability: card.stability, difficulty: card.difficulty, lastReview: card.last_review && localStamp(card.last_review) },
     RATINGS[grade],
     reviewedAt,
     params

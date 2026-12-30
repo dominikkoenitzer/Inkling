@@ -8,6 +8,7 @@ import { loadDueCards, reviewCard } from '@/lib/calls'
 import { countReviewed } from '@/lib/review'
 import { formatInterval, previewIntervals, type Rating } from '@shared/fsrs'
 import { renderCloze } from '@shared/cloze'
+import { localStamp } from '@shared/day'
 import type { Deck, Card, ReviewGrade } from '@shared/types'
 
 const GRADES: Array<{ grade: ReviewGrade; label: string; rating: Rating; tone: string }> = [
@@ -106,7 +107,7 @@ export function ReviewSession({ deck, onDone }: { deck: Deck; onDone: () => void
   const intervals =
     card && showBack
       ? previewIntervals(
-          { state: card.state, stability: card.stability, difficulty: card.difficulty, lastReview: card.last_review },
+          { state: card.state, stability: card.stability, difficulty: card.difficulty, lastReview: card.last_review && localStamp(card.last_review) },
           new Date(),
           fsrsParams
         )
