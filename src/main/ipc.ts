@@ -99,8 +99,36 @@ export function registerIpc(): void {
       ]
     })
     if (result.canceled || !result.filePath) return { saved: false, path: null }
+    // A file that is there is replaced only once the new text is written in full; a link is written where it points.
+    let file = result.filePath
+    let mode = 0o666
+    let writable = true
     try {
-      fs.writeFileSync(result.filePath, contents, 'utf8')
+      file = fs.realpathSync(file)
+      mode = fs.statSync(file).mode & 0o777
+      writable = false
+      fs.accessSync(file, fs.constants.W_OK)
+      writable = true
+    } catch {
+      // not there yet, or read-only: then the write in place below refuses it as before
+    }
+    const temp = `${file}.inkling-tmp`
+    try {
+      try {
+        if (!writable) throw Object.assign(new Error('read-only'), { code: 'EACCES' })
+        fs.writeFileSync(temp, contents, { encoding: 'utf8', mode })
+        fs.chmodSync(temp, mode)
+        fs.renameSync(temp, file)
+      } catch (err) {
+        try {
+          fs.rmSync(temp, { force: true })
+        } catch {
+          // a scanner holding the temp file; the write's own error decides below
+        }
+        // A folder that takes no second file, or a file another program holds, is written in place as before.
+        if (!['EACCES', 'EPERM', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err
+        fs.writeFileSync(file, contents, 'utf8')
+      }
       return { saved: true, path: result.filePath }
     } catch (err) {
       console.error('saveFile failed', err)
