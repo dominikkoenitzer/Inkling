@@ -42,7 +42,7 @@ A deleted note stays in `notes` with `deleted_at` set and is removed for good at
 
 ## Reading it
 
-- Read the newest file in `backups/`, or a copy of `inkling.db` made after the user quit Inkling. Do not open the live file while Inkling runs.
+- Read the `inkling-N.db` copy with the highest number in `backups/`, or a copy of `inkling.db` made after the user quit Inkling. Do not open the live file while Inkling runs.
 - To list a note's text, read `notes.content` as JSON and collect the text of its nodes. To get Markdown, the user can click Export as Markdown on that note instead.
 
 ## Never write to it
