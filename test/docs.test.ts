@@ -57,3 +57,26 @@ describe('the review rules in the skill', () => {
     expect(skill).toMatch(/Again keeps the card due today/)
   })
 })
+
+describe('the toolbar names in the skill', () => {
+  // The names the buttons above a note show and give a screen reader: the part of a tooltip before its shortcut, or the label.
+  const editor = read('src/renderer/src/components/notes/PageEditor.tsx')
+  const toolbar = editor.slice(editor.indexOf('function Toolbar('), editor.indexOf('function Divider('))
+  const names = new Set([
+    ...[...toolbar.matchAll(/title=\{`([^`·]+?) ·/g)].map((m) => m[1]),
+    ...[...toolbar.matchAll(/(?:label|title)="([^"]+)"/g)].map((m) => m[1])
+  ])
+
+  it('lists only buttons the toolbar has', () => {
+    expect(names.has('Bold')).toBe(true)
+    const sentence = skill.split('\n').find((line) => line.startsWith('- The toolbar above the body has '))!
+    const listed = sentence.replace('- The toolbar above the body has ', '').replace(/\.$/, '').split(/, | and /)
+    expect(listed.filter((name) => !names.has(name))).toEqual([])
+  })
+
+  it('tells the user to click only buttons the toolbar has', () => {
+    const clicked = [...skill.matchAll(/\bclick(?:s|ing)? ([A-Z][\w-]*(?: [a-z][\w-]*)?)/g)].map((m) => m[1])
+    expect(clicked.length).toBeGreaterThan(0)
+    expect(clicked.filter((said) => ![...names].some((name) => said === name || said.startsWith(`${name} `)))).toEqual([])
+  })
+})

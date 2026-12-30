@@ -19,16 +19,16 @@ Inkling is a desktop app for Windows, macOS and Linux. It keeps notes, to-dos an
 - The sidebar shows New note, Today and Flashcards, then every note in one list, newest edit first, with Shortcuts and Settings at its foot. There are no folders. The arrow keys walk the note list.
 - A note has a title and a body. The title is optional. The note saves while the user types.
 - Typed at the start of a line in the body, `# `, `## ` or `### ` makes a heading, `- ` a bullet list, `1. ` a numbered list, `[] ` a to-do and `> ` a quote.
-- The toolbar above the body has Bold, Italic, Heading 1, Heading 2, Bullet list, Numbered list, Task list, Flashcards and Export as Markdown.
+- The toolbar above the body has Bold, Italic, Heading 1, Heading 2, Bullet list, Numbered list, To-do, Flashcards and Export as Markdown.
 - Pasted plain text becomes one paragraph per line. Markdown markers in pasted text, such as `# ` or `- [ ] `, are not turned into headings or to-dos.
 - A note is deleted with the trash icon in the note's toolbar. There is no confirmation. Undo shows for about six seconds; there is no trash to browse later.
 
 ## To-dos
 
-- A to-do is a checkbox line in a note. Typing `[] ` at the start of a line makes one (`[x] ` a ticked one), and so does selecting lines and clicking Task list.
+- A to-do is a checkbox line in a note. Typing `[] ` at the start of a line makes one (`[x] ` a ticked one), and so does selecting lines and clicking To-do.
 - Every open checkbox from every note shows up on Today. Ticking it there ticks it in the note, and the other way round.
 - To-dos have no due dates, priorities or reminders. A to-do is its line of text.
-- When you plan to-dos, write one short action per line with no `- [ ]` prefix. Tell the user to paste the lines into a note, select them and click Task list.
+- When you plan to-dos, write one short action per line with no `- [ ]` prefix. Tell the user to paste the lines into a note, select them and click To-do.
 
 ## Flashcards
 
