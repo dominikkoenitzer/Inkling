@@ -260,3 +260,26 @@ describe('headings ending in a hash, read back', () => {
     }
   })
 })
+
+describe('link addresses, read back', () => {
+  const linked = (href: string): unknown => para([text('see '), text('the page', [{ type: 'link', attrs: { href } }]), text(' now')])
+
+  it('keeps the link and its whole address', () => {
+    const hrefs = [
+      'https://x.test/a b',
+      'https://x.test/a(b',
+      'https://x.test/a)b',
+      'https://x.test/q?a=(1',
+      'https://x.test/<b>',
+      'https://x.test/a\\b c',
+      'https://x.test/wiki/Term_(made_up)'
+    ]
+    for (const href of hrefs) {
+      expect(markdownToDoc(tiptapDocToMarkdown(doc([linked(href)]))).content).toEqual([linked(href)])
+    }
+  })
+
+  it('writes an address that needs nothing as it is', () => {
+    expect(tiptapDocToMarkdown(doc([linked('https://x.test/wiki/Term_(made_up)')]))).toBe('see [the page](https://x.test/wiki/Term_(made_up)) now\n')
+  })
+})

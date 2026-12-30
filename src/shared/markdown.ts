@@ -54,6 +54,16 @@ function codeSpan(code: string): string {
   return fence + pad + code + pad + fence
 }
 
+// an address with a space, an angle bracket or a paren left open or closed would end the link, so it goes in angle brackets
+function linkDestination(href: string): string {
+  let depth = 0
+  for (const c of href) {
+    if (c === '(') depth++
+    else if (c === ')' && --depth < 0) break
+  }
+  return depth !== 0 || /[\s<>]/.test(href) ? `<${href.replace(/[<>\\]/g, '\\$&')}>` : href
+}
+
 function renderInline(nodes: PMNode[] | undefined): string {
   if (!nodes) return ''
   return nodes
@@ -79,7 +89,7 @@ function renderInline(nodes: PMNode[] | undefined): string {
       if (t && has('strike')) t = `~~${t}~~`
       if (t && has('highlight')) t = `==${t}==`
       t = lead + t + trail
-      if (linked) t = `[${t}](${href})`
+      if (linked) t = `[${t}](${linkDestination(href)})`
       return t
     })
     .join('')

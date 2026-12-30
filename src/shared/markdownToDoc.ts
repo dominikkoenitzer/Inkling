@@ -336,6 +336,14 @@ function parseLink(src: string, pos: number): { label: string; href: string; end
     }
   }
   if (j >= src.length || src[j + 1] !== '(') return null
+  if (src[j + 2] === '<') {
+    // An address in angle brackets may hold spaces and parens; a backslash escapes the next mark.
+    let a = j + 3
+    for (; a < src.length && src[a] !== '>'; a++) if (src[a] === '\\') a++
+    const rest = a < src.length ? /^>[ \t]*(?:"[^"]*"[ \t]*)?\)/.exec(src.slice(a)) : null
+    const href = src.slice(j + 3, a).replace(/\\([!-/:-@[-`{-~])/g, '$1')
+    if (rest && href) return { label: src.slice(pos + 1, j), href, end: a + rest[0].length }
+  }
   let k = j + 2
   let parens = 1
   for (; k < src.length; k++) {
