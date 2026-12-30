@@ -95,3 +95,62 @@ describe('searchQuery on a very long note', () => {
     expect(many.ms).toBeLessThan(1500)
   })
 })
+
+describe('searchQuery in a script written without spaces', () => {
+  const note = (title: string, body: string): number => createNote({ notebook_id: 1, title, content: doc(paragraph(text(body))) }).id
+  const index = (type: 'task' | 'deck', id: number, title: string): void => {
+    db.prepare(`INSERT INTO search_index (title, content_text, source_type, source_id) VALUES (?, '', ?, ?)`).run(title, type, String(id))
+  }
+
+  beforeEach(() => {
+    db = openSqlite().db
+    migrate(db)
+    db.exec(`INSERT INTO notebooks (id, name, color) VALUES (1, 'Kanji', '#888888')`)
+  })
+
+  it('finds a word inside a sentence the index keeps as one token', () => {
+    const id = note('Diary', '東京大学で勉強する')
+    expect(searchQuery('大学')).toEqual([{ source_type: 'note', source_id: id, title: 'Diary', snippet: '東京⟪大学⟫で勉強する', note_id: id }])
+  })
+
+  it('keeps out trashed notes and what lives in them, and keeps the limit', () => {
+    const live = note('Diary', '東京大学で勉強する')
+    const trashed = note('Old diary', '東京大学で勉強した')
+    db.prepare(`UPDATE notes SET deleted_at = '2026-11-02' WHERE id = ?`).run(trashed)
+    db.prepare(`INSERT INTO tasks (id, notebook_id, note_id, title, status) VALUES (1, 1, ?, '大学に電話', 'todo'), (2, 1, ?, '大学に行く', 'todo')`).run(live, trashed)
+    index('task', 1, '大学に電話')
+    index('task', 2, '大学に行く')
+    db.prepare(`INSERT INTO flashcard_decks (id, notebook_id, name, note_id) VALUES (1, 1, '東京大学の単語', ?), (2, 1, '京都大学の単語', ?)`).run(live, trashed)
+    index('deck', 1, '東京大学の単語')
+    index('deck', 2, '京都大学の単語')
+    const hits = searchQuery('大学').map((h) => [h.source_type, h.source_id])
+    expect(hits).toHaveLength(3)
+    expect(hits).toEqual(expect.arrayContaining([['note', live], ['task', 1], ['deck', 1]]))
+    for (let i = 1; i <= 30; i++) note(`Page ${i}`, `北海道大学の資料 ${i}`)
+    expect(searchQuery('大学')).toHaveLength(20)
+    expect(searchQuery('大学', 5)).toHaveLength(5)
+  })
+
+  it('puts a note called what was typed first and needs every word', () => {
+    const mention = note('Diary', '東京大学で勉強する')
+    const named = note('東京大学', 'Lectures on water')
+    const both = note('Notes', 'water と東京大学')
+    expect(searchQuery('大学')[0].source_id).toBe(named)
+    expect(searchQuery('大学').map((h) => h.source_id)).toEqual(expect.arrayContaining([mention, named, both]))
+    expect(searchQuery('water 大学').map((h) => h.source_id).sort()).toEqual([named, both].sort())
+    expect(searchQuery('water 大学').find((h) => h.source_id === both)?.snippet).toBe('⟪water⟫ と東京⟪大学⟫')
+  })
+
+  it('answers quickly in a library of many to-dos with no text of their own', { timeout: 120_000 }, () => {
+    const id = note('Diary', '東京大学で勉強する')
+    const task = db.prepare(`INSERT INTO tasks (notebook_id, note_id, title, status) VALUES (1, ?, ?, 'todo')`)
+    db.transaction(() => {
+      for (let i = 1; i <= 30_000; i++) index('task', Number(task.run(id, `task ${i}`).lastInsertRowid), `task ${i}`)
+    })()
+    for (const q of ['大学院', 'task 大学院']) {
+      const start = performance.now()
+      expect(searchQuery(q)).toEqual([])
+      expect(performance.now() - start).toBeLessThan(1500)
+    }
+  })
+})
