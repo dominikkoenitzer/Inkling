@@ -232,15 +232,17 @@ function removeMember(text: string, span: Span, key: string): string {
   return text.slice(0, found.start) + text.slice(span.members[at + 1].start)
 }
 
-/** Inkling's key in a server list: ours by name, or an entry that starts some Inkling with --mcp. */
-function findKey(servers: Json): string | null {
-  if (KEY in servers) return KEY
-  for (const [key, value] of Object.entries(servers)) {
-    if (!isObject(value) || typeof value.command !== 'string' || !Array.isArray(value.args)) continue
-    const words = [value.command, ...value.args.filter((a): a is string => typeof a === 'string')]
-    if (words.some((w) => /inkling/i.test(w)) && value.args.includes('--mcp')) return key
-  }
-  return null
+/** Whether an entry starts Inkling's server: this copy's command, or a program file named Inkling, with --mcp. */
+function startsInkling(value: unknown, l: Launch): boolean {
+  if (!isObject(value) || typeof value.command !== 'string' || !Array.isArray(value.args) || !value.args.includes('--mcp')) return false
+  const file = value.command.split(/[\\/]/).pop() ?? ''
+  return value.command === l.command || /^inkling(\.exe)?$/i.test(file) || /^inkling.*\.appimage$/i.test(file)
+}
+
+/** Inkling's key in a server list: an entry that starts Inkling, under its own name first. Another program's entry is never ours. */
+function findKey(servers: Json, l: Launch): string | null {
+  if (startsInkling(servers[KEY], l)) return KEY
+  return Object.keys(servers).find((key) => startsInkling(servers[key], l)) ?? null
 }
 
 /** Inkling's own variables in an entry's env; any other a person added is theirs. */
@@ -261,7 +263,7 @@ function stateOf(t: Target, l: Launch): AssistantState {
   // A list in a shape Inkling does not know is not Inkling's to replace.
   if (data.mcpServers !== undefined && !isObject(data.mcpServers)) return 'unreadable'
   const servers = isObject(data.mcpServers) ? data.mcpServers : {}
-  const key = findKey(servers)
+  const key = findKey(servers, l)
   if (key === null) return 'off'
   return sameLaunch(servers[key], l) ? 'on' : 'stale'
 }
@@ -271,6 +273,7 @@ export function assistantStatus(p: Places, l: Launch): AssistantStatus[] {
 }
 
 const WRITE_FAILED = "Could not write the assistant's settings file."
+const TAKEN = 'The assistant already has another server called inkling, so the file was left alone.'
 const ODD_LIST = "The assistant's server list is not in a form Inkling knows, so the file was left alone."
 
 /**
@@ -349,7 +352,8 @@ export function connectAssistant(p: Places, id: AssistantId, l: Launch): Assista
     const top = objectAt(text, skipSpace(text, 0))
     if (!isObject(data.mcpServers)) return setMember(text, top, 'mcpServers', { [KEY]: t.entry(l) }, layout)
     const servers = data.mcpServers
-    const key = findKey(servers)
+    const key = findKey(servers, l)
+    if (key === null && KEY in servers) throw new Error(TAKEN)
     const old = key === null ? undefined : servers[key]
     // Every edit below falls inside the list, so where the list starts stays put.
     const start = (memberOf(top, 'mcpServers') as Member).valueStart
@@ -374,7 +378,7 @@ export function disconnectAssistant(p: Places, id: AssistantId, l: Launch): Assi
   const t = target(p, id)
   rewrite(t.file, (text, data) => {
     if (!isObject(data.mcpServers)) return text
-    const key = findKey(data.mcpServers)
+    const key = findKey(data.mcpServers, l)
     if (key === null) return text
     const top = objectAt(text, skipSpace(text, 0))
     // A list that only ever held Inkling goes too, so the file is as it was before Connect.

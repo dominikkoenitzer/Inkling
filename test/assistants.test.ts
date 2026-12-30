@@ -141,6 +141,27 @@ describe('connectAssistant', () => {
     expect(states()['terminal']).toBe('stale')
   })
 
+  it('leaves the entry of another program alone, also when it is called inkling or its name holds the word', () => {
+    for (const other of [{ command: 'uvx', args: ['inkling-cloud'], env: { TOKEN: 't' } }, { url: 'https://example.invalid/mcp' }]) {
+      const text = JSON.stringify({ mcpServers: { inkling: other } }, null, 2) + '\n'
+      write(cliFile(), text)
+      expect(states()['terminal']).toBe('off')
+      expect(() => connectAssistant(places, 'terminal', launch)).toThrow(/^The assistant already has another server called inkling, so the file was left alone\.$/)
+      disconnectAssistant(places, 'terminal', launch)
+      expect(fs.readFileSync(cliFile(), 'utf8')).toBe(text)
+    }
+
+    const garden = { command: '/opt/sprinkling/bin/sprinkling', args: ['--mcp'] }
+    const text = JSON.stringify({ mcpServers: { garden } }, null, 2) + '\n'
+    write(cliFile(), text)
+    expect(states()['terminal']).toBe('off')
+    connectAssistant(places, 'terminal', launch)
+    expect(read(cliFile())).toEqual({ mcpServers: { garden, inkling: { type: 'stdio', command: launch.command, args: ['--mcp'], env: {} } } })
+    disconnectAssistant(places, 'terminal', launch)
+    expect(fs.readFileSync(cliFile(), 'utf8')).toBe(text)
+    expect(leftovers(home)).toEqual([])
+  })
+
   it('leaves a broken file untouched and says so', () => {
     write(cliFile(), '{ broken')
     expect(() => connectAssistant(places, 'terminal', launch)).toThrow(/not valid JSON, so it was left alone/)
