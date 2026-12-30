@@ -180,7 +180,7 @@ export function CommandPalette({ closing = false, onGone = noop }: Exit): React.
                 {/* The detail gives way first; a name longer than the whole row ends in an ellipsis. */}
                 <span className="min-w-0 truncate">{item.label}</span>
                 {(item.keys || item.detail) && (
-                  <span aria-hidden={item.keys ? true : undefined} className={`ml-auto shrink-[999] truncate pl-3 text-xs ${clamped === i ? 'text-muted' : 'text-faint'}`}>
+                  <span aria-hidden={item.keys ? true : undefined} className={`ml-auto min-w-0 shrink-[99999] truncate pl-3 text-xs ${clamped === i ? 'text-muted' : 'text-faint'}`}>
                     {item.keys ? keyLabel(item.keys) : item.detail}
                   </span>
                 )}
