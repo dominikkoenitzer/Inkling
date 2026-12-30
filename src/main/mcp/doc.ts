@@ -222,30 +222,45 @@ export function sectionMarkdown(blocks: Block[], heading: string): string {
   return docMarkdown(blocks.slice(s.heading, s.end))
 }
 
+type Span = { index: number; start: number; end: number }
+
+/** The note's Markdown with where each block sits in it, ended as read_note ends it: trimmed, then one line break. */
+function layOut(blocks: Block[], render: (b: Block) => string): { spans: Span[]; full: string } {
+  const spans: Span[] = []
+  let full = ''
+  blocks.forEach((b, index) => {
+    const md = render(b)
+    if (!md) return
+    if (full) full += '\n\n'
+    spans.push({ index, start: full.length, end: full.length + md.length })
+    full += md
+  })
+  const body = full.trimEnd()
+  while (spans.length > 0 && spans[spans.length - 1].start >= body.length) spans.pop()
+  if (spans.length > 0) spans[spans.length - 1].end = Math.min(spans[spans.length - 1].end, body.length)
+  return { spans, full: body ? `${body}\n` : '' }
+}
+
+/** Where `part` starts in `full`, each match after the end of the one before. */
+function findAll(full: string, part: string): number[] {
+  const at: number[] = []
+  for (let i = full.indexOf(part); i !== -1; i = full.indexOf(part, i + part.length)) at.push(i)
+  return at
+}
+
 /**
  * The doc with `oldText` swapped for `newText`, both in the Markdown read_note shows.
  * The text must be found exactly once unless `all` is set. Returns how many were swapped.
  */
 export function replaceText(blocks: Block[], oldText: string, newText: string, all = false): { blocks: Block[]; count: number } {
   if (!oldText.trim()) throw new Error('oldText cannot be empty or only spaces.')
-  // The note's Markdown, block by block, with where each block sits in it.
-  const spans: Array<{ index: number; start: number; end: number }> = []
-  let full = ''
-  blocks.forEach((b, index) => {
-    const md = blockMarkdownInDoc(b)
-    if (!md) return
-    if (full) full += '\n\n'
-    spans.push({ index, start: full.length, end: full.length + md.length })
-    full += md
-  })
-  // As read_note shows it: the end trimmed, then one line break.
-  const body = full.trimEnd()
-  while (spans.length > 0 && spans[spans.length - 1].start >= body.length) spans.pop()
-  if (spans.length > 0) spans[spans.length - 1].end = Math.min(spans[spans.length - 1].end, body.length)
-  full = body ? `${body}\n` : ''
-
-  const matches: number[] = []
-  for (let at = full.indexOf(oldText); at !== -1; at = full.indexOf(oldText, at + oldText.length)) matches.push(at)
+  let { spans, full } = layOut(blocks, blockMarkdownInDoc)
+  let matches = findAll(full, oldText)
+  // Spaces at a line's end cannot be seen, so text typed without them still counts when nothing matches exactly.
+  if (matches.length === 0) {
+    ;({ spans, full } = layOut(blocks, blockMarkdown))
+    matches = findAll(full, oldText)
+  }
   if (matches.length === 0) {
     throw new Error('oldText is not in the note. Copy it from read_note exactly, Markdown marks and line breaks included.')
   }

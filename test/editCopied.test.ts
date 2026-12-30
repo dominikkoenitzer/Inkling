@@ -56,4 +56,16 @@ describe('edit_note with text copied from read_note', () => {
     expect(stored.content[1]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: 'Nucleus' }, { type: 'hardBreak' }] })
     expect(stored.content[3]).toEqual(tail)
   })
+
+  it('still finds text typed without the space a line ends in, and prefers the exact text', () => {
+    const n = tools.createNote({ title: 'Cells' })
+    store(n.id, [text('Osmosis moves water '), text('Diffusion moves solutes'), text('End')])
+    expect(tools.readNote({ id: n.id }).markdown).toBe('Osmosis moves water \n\nDiffusion moves solutes\n\nEnd\n')
+    tools.editNote({ id: n.id, oldText: 'water\n\nDiffusion moves', newText: 'water\n\nDiffusion carries' })
+    expect(tools.readNote({ id: n.id }).markdown).toMatch(/water ?\n\nDiffusion carries solutes\n\nEnd\n$/)
+
+    store(n.id, [text('One '), text('Two'), text('One'), text('Two')])
+    expect(tools.editNote({ id: n.id, oldText: 'One \n\nTwo', newText: 'Three' }).replaced).toBe(1)
+    expect(tools.readNote({ id: n.id }).markdown).toBe('Three\n\nOne\n\nTwo\n')
+  })
 })
