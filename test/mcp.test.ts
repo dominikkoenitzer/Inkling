@@ -845,6 +845,17 @@ describe('editNote', () => {
     expect(item.content![1]).toEqual(answer)
     expect(extractNoteCardLines(stored(note.id) as never).map((l) => [l.front, l.back])).toEqual([['Parts', 'a phosphate']])
   })
+
+  it('takes away spaces at a line end when that is the whole edit', () => {
+    const note = tools.createNote({ title: 'Lab' })
+    const para = (text: string): Node => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    repos.updateNote(note.id, { content: JSON.stringify({ type: 'doc', content: [para('first  '), para('keep  '), para('last')] }) })
+
+    expect(tools.editNote({ id: note.id, oldText: 'first  ', newText: 'first' }).replaced).toBe(1)
+    expect(stored(note.id).content).toEqual([para('first'), para('keep  '), para('last')])
+    tools.editNote({ id: note.id, oldText: 'first\n\nkeep  \n\nlast', newText: 'first\n\nkeep\n\nlast' })
+    expect(stored(note.id).content).toEqual([para('first'), para('keep'), para('last')])
+  })
 })
 
 describe('undoEdit', () => {

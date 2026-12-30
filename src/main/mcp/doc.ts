@@ -286,12 +286,24 @@ export function replaceText(blocks: Block[], oldText: string, newText: string, a
   for (const run of [...runs].reverse()) {
     const from = spans[run.first]
     const to = spans[run.last]
-    let text = full.slice(from.start, to.end)
+    const was = full.slice(from.start, to.end)
+    let text = was
     for (const m of [...run.matches].reverse()) {
       const at = m - from.start
       text = text.slice(0, at) + newText + text.slice(at + oldText.length)
     }
-    out = [...out.slice(0, from.index), ...rebuildRun(out.slice(from.index, to.index + 1), parseBlocks(text)), ...out.slice(to.index + 1)]
+    // The blocks whose text the edit left as it was, counted from the run's first block.
+    let head = 0
+    while (head < Math.min(was.length, text.length) && was[head] === text[head]) head++
+    let tail = 0
+    while (tail < Math.min(was.length, text.length) - head && was[was.length - 1 - tail] === text[text.length - 1 - tail]) tail++
+    const intact = new Set(
+      spans
+        .slice(run.first, run.last + 1)
+        .filter((s) => s.end - from.start <= head || s.start - from.start >= was.length - tail)
+        .map((s) => s.index - from.index)
+    )
+    out = [...out.slice(0, from.index), ...rebuildRun(out.slice(from.index, to.index + 1), parseBlocks(text), intact), ...out.slice(to.index + 1)]
   }
   return { blocks: out, count: matches.length }
 }
@@ -299,11 +311,14 @@ export function replaceText(blocks: Block[], oldText: string, newText: string, a
 /**
  * A run of stored blocks rebuilt from its edited Markdown. The blocks at either end whose
  * Markdown did not change stay as stored, and so do the blank lines read_note does not show.
+ * A block whose text the edit changed, not in `intact`, stays only if its spaces at a line end are the same too.
  */
-function rebuildRun(old: Block[], fresh: Block[]): Block[] {
+function rebuildRun(old: Block[], fresh: Block[], intact: Set<number>): Block[] {
   const solid = old.flatMap((b, i) => (isBlank(b) ? [] : [i]))
   const most = Math.min(solid.length, fresh.length)
-  const same = (i: number, j: number): boolean => blockMarkdown(old[solid[i]]) === blockMarkdown(fresh[j])
+  const same = (i: number, j: number): boolean =>
+    blockMarkdown(old[solid[i]]) === blockMarkdown(fresh[j]) &&
+    (intact.has(solid[i]) || blockMarkdownInDoc(old[solid[i]]) === blockMarkdownInDoc(fresh[j]))
   let head = 0
   while (head < most && same(head, head)) head++
   let tail = 0
