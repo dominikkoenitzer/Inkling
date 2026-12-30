@@ -56,7 +56,7 @@ To turn text into card lines, follow [references/cards.md](references/cards.md).
 - Today is the page Inkling opens on. It has a To-do section with every open checkbox, and a Flashcards section with each deck that has cards due and a Review button.
 - The Flashcards page lists every deck with its card count, and a Review button when cards are due. A review takes every card that is due now. There is no daily limit for new cards.
 - In a review, Space (or a click on the card) shows the answer. Then 1, 2, 3 or 4 rates it Again, Hard, Good or Easy. Esc ends the review.
-- Scheduling is FSRS-6 with a fixed recall target of 90%. A new card is due at once. Again brings the card back in 10 minutes and once more at the end of the review. Hard, Good and Easy schedule it at least a day out. Each button shows the interval it would give.
+- Scheduling is FSRS-6 with a fixed recall target of 90%. A new card is due at once. Again keeps the card due today and brings it back at the end of the review. Hard, Good and Easy schedule it at least a day out. Each button shows the interval it would give.
 
 ## Keyboard
 

@@ -3,6 +3,7 @@ import fs from 'fs'
 import { join } from 'path'
 import { nextBackupName } from '../src/main/backupNames'
 import { takeShortcut } from '../src/renderer/src/lib/keys'
+import { schedule } from '../src/shared/fsrs'
 
 // Reads the documents as shipped, so a sentence that tells someone what to do is checked against the code.
 const root = join(import.meta.dirname, '..')
@@ -38,5 +39,21 @@ describe('the Mac keys in the skill', () => {
     }
     expect(ran).toEqual([])
     expect(skill).not.toMatch(/work with either key/)
+  })
+})
+
+describe('the review rules in the skill', () => {
+  it('say what Again does: the card stays due, with no wait of minutes', () => {
+    const now = new Date('2026-08-16T12:00:00.000Z')
+    for (const card of [
+      { state: 'new' as const, stability: null, difficulty: null, lastReview: null },
+      { state: 'review' as const, stability: 20, difficulty: 5, lastReview: '2026-07-27T12:00:00.000Z' }
+    ]) {
+      const r = schedule(card, 1, now)
+      expect(r.scheduledDays).toBe(0)
+      expect(Date.parse(r.due)).toBeLessThanOrEqual(now.getTime())
+    }
+    expect(skill).not.toMatch(/Again brings the card back in 10 minutes/)
+    expect(skill).toMatch(/Again keeps the card due today/)
   })
 })
