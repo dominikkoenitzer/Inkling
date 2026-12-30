@@ -144,6 +144,8 @@ export function CommandPalette({ closing = false, onGone = noop }: Exit): React.
             onChange={(e) => {
               setQuery(e.target.value)
               setSelected(0)
+              // An Enter that was waiting belonged to the text before this change.
+              if (e.target.value.trim() !== q) enterWaiting.current = false
             }}
             onKeyDown={onKey}
             placeholder="Search notes, to-dos and decks"
