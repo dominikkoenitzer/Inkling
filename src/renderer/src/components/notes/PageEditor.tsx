@@ -8,8 +8,8 @@ import { Placeholder } from '@tiptap/extensions'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Bold, Italic, Heading1, Heading2, List, ListOrdered, ListChecks, Layers, FileDown, Trash2 } from 'lucide-react'
 import { useApp, bumpData, registerFlush, deleteNote } from '@/stores/app'
-import { extractNoteTaskItems, extractNoteCardLines, oneLine, safeParse } from '@/lib/parse'
-import { loadNote, peekNote, saveFile, saveNote, syncNoteCards } from '@/lib/calls'
+import { extractNoteTaskItems, extractNoteCardLines, flashcardsStep, oneLine, safeParse } from '@/lib/parse'
+import { loadDecks, loadNote, peekNote, saveFile, saveNote, syncNoteCards } from '@/lib/calls'
 import { tiptapDocToMarkdown } from '@shared/markdown'
 import { stampTaskIds } from '@shared/noteTasks'
 import { IconBtn, titleFieldCls } from '@/components/ui'
@@ -329,7 +329,10 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
     if (!editor || notebookIdRef.current === null) return
     const read = editor.state.doc
     const lines = extractNoteCardLines(editor.getJSON() as Record<string, unknown>)
-    if (lines.length === 0) {
+    // With no card lines left, only a note that has a deck syncs, which removes the cards of its gone lines.
+    const step = flashcardsStep(lines.length, noteId, lines.length === 0 ? await loadDecks() : undefined)
+    if (step === 'failed' || editor.isDestroyed) return
+    if (step === 'none') {
       say('Write a line like Term :: Definition or {{c1::word}} first.', 3500)
       return
     }
