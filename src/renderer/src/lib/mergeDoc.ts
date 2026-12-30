@@ -360,17 +360,34 @@ function mergeBlocks(b: DocJson[], m: DocJson[], t: DocJson[]): DocJson[] {
  * differs, so a cursor outside it stays put; null when the two are the same.
  */
 export function replaceChanged(state: EditorState, next: PMNode): Transaction | null {
-  const { doc } = state
-  const start = doc.content.findDiffStart(next.content)
-  if (start == null) return null
-  let { a: endA, b: endB } = doc.content.findDiffEnd(next.content)!
-  // Repeated content can put the end before the start; ProseMirror's own input moves it the same way.
-  if (endA < start && doc.content.size < next.content.size) {
-    endB += start - endA
-    endA = start
-  } else if (endB < start) {
-    endA += start - endB
-    endB = start
+  const tr = state.tr
+  // A node whose attributes alone differ (a ticked to-do) gets them in place, so a cursor in its text stays.
+  const onlyMarkup = (a: PMNode | null | undefined, b: PMNode | null | undefined): b is PMNode =>
+    !!a && !!b && !a.isText && a.type === b.type && !a.sameMarkup(b)
+  for (;;) {
+    const { doc } = tr
+    const start = doc.content.findDiffStart(next.content)
+    if (start == null) return tr.docChanged ? tr : null
+    const first = next.nodeAt(start)
+    if (onlyMarkup(doc.nodeAt(start), first)) {
+      tr.setNodeMarkup(start, undefined, first.attrs, first.marks)
+      continue
+    }
+    let { a: endA, b: endB } = doc.content.findDiffEnd(next.content)!
+    const mine = doc.resolve(endA).nodeBefore
+    const last = next.resolve(endB).nodeBefore
+    if (mine && endA - mine.nodeSize > start && onlyMarkup(mine, last)) {
+      tr.setNodeMarkup(endA - mine.nodeSize, undefined, last.attrs, last.marks)
+      continue
+    }
+    // Repeated content can put the end before the start; ProseMirror's own input moves it the same way.
+    if (endA < start && doc.content.size < next.content.size) {
+      endB += start - endA
+      endA = start
+    } else if (endB < start) {
+      endA += start - endB
+      endB = start
+    }
+    return tr.replace(start, endA, next.slice(start, endB))
   }
-  return state.tr.replace(start, endA, next.slice(start, endB))
 }

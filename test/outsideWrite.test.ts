@@ -192,6 +192,28 @@ describe.each(['inkling:outside-write', 'focus'])('an open note written from out
     expect(text()).toEqual(['Prophase comes first', 'Draw the spindle'])
   })
 
+  it('keeps the cursor and the undo in the to-do line it ticks', async () => {
+    const note = await open('Cell biology', 'Prophase comes first\n\n- [ ] Draw the spindle')
+    const [task] = repos.openTasks()
+    place(after('Draw the'))
+    type(' mitotic')
+    await note.settle()
+
+    tools.setTodoDone({ id: task.id }, true)
+    hear()
+    await note.settle()
+    let checked: unknown = null
+    editor().state.doc.descendants((n) => (n.type.name === 'taskItem' ? ((checked = n.attrs.checked), false) : true))
+    expect(checked).toBe(true)
+    expect(editor().state.selection.from).toBe(after('Draw the mitotic'))
+    expect(undo(editor().state, editor().view.dispatch)).toBe(true)
+    expect(text()).toEqual(['Prophase comes first', 'Draw the spindle'])
+    editor().state.doc.descendants((n) => (n.type.name === 'taskItem' ? ((checked = n.attrs.checked), false) : true))
+    expect(checked).toBe(true)
+    type(' green')
+    expect(text()).toEqual(['Prophase comes first', 'Draw the green spindle'])
+  })
+
   it('leaves the cursor and the doc alone when only the title changed', async () => {
     const note = await open('Cell biology', 'Prophase comes first\n\nTelophase ends it')
     place(after('Prophase'))

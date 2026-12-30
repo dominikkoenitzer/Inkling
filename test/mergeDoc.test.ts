@@ -3,6 +3,7 @@ import { getSchema } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
+import { history, undo } from '@tiptap/pm/history'
 import { mergeDocs, mergeTitle, replaceChanged, type DocJson } from '../src/renderer/src/lib/mergeDoc'
 
 const p = (text?: string): DocJson => (text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' })
@@ -299,6 +300,51 @@ describe('replaceChanged', () => {
     const after = state.apply(replaceChanged(state, next)!)
     expect(after.doc.eq(next)).toBe(true)
     expect(after.selection.from).toBe(4)
+  })
+
+  const todo = (text: string, checked: boolean): DocJson => ({ type: 'taskItem', attrs: { checked }, content: [p(text)] })
+
+  it('ticks the to-do the cursor is in and leaves the cursor where it was', () => {
+    // 15 is between "Buy a" and "gar".
+    const state = stateOf(doc(p('Hello'), list(todo('Buy agar', false))), 15)
+    const next = schema.nodeFromJSON(doc(p('Hello'), list(todo('Buy agar', true))))
+    const after = state.apply(replaceChanged(state, next)!)
+    expect(after.doc.eq(next)).toBe(true)
+    expect(after.selection.from).toBe(15)
+  })
+
+  it('ticks the to-do being typed in and undo still takes back the typing', () => {
+    const json = doc(p('Hello'), list(todo('Buy agar', false)))
+    let state = EditorState.create({ schema, doc: schema.nodeFromJSON(json), plugins: [history()] })
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 18)))
+    state = state.apply(state.tr.insertText(' plates'))
+    const next = schema.nodeFromJSON(doc(p('Hello'), list(todo('Buy agar plates', true))))
+    state = state.apply(replaceChanged(state, next)!.setMeta('addToHistory', false))
+    expect(state.doc.eq(next)).toBe(true)
+    expect(state.selection.from).toBe(25)
+    expect(undo(state, (tr) => (state = state.apply(tr)))).toBe(true)
+    expect(state.doc.eq(schema.nodeFromJSON(doc(p('Hello'), list(todo('Buy agar', true)))))).toBe(true)
+  })
+
+  it('ticks two to-dos and keeps the cursor in the second', () => {
+    // 30 is between "Book the" and " room".
+    const state = stateOf(doc(p('Hello'), list(todo('Buy agar', false), todo('Book the room', false))), 30)
+    const next = schema.nodeFromJSON(doc(p('Hello'), list(todo('Buy agar', true), todo('Book the room', true))))
+    const after = state.apply(replaceChanged(state, next)!)
+    expect(after.doc.eq(next)).toBe(true)
+    expect(after.selection.from).toBe(30)
+  })
+
+  it('ticks the to-do the cursor is in when text changed above it or below it', () => {
+    const state = stateOf(doc(p('Hello'), list(todo('Buy agar', false))), 15)
+    const above = schema.nodeFromJSON(doc(p('Hello there'), list(todo('Buy agar', true))))
+    const afterAbove = state.apply(replaceChanged(state, above)!)
+    expect(afterAbove.doc.eq(above)).toBe(true)
+    expect(afterAbove.selection.from).toBe(21)
+    const below = schema.nodeFromJSON(doc(p('Hello'), list(todo('Buy agar', true)), p('More')))
+    const afterBelow = state.apply(replaceChanged(state, below)!)
+    expect(afterBelow.doc.eq(below)).toBe(true)
+    expect(afterBelow.selection.from).toBe(15)
   })
 
   it('makes no change when the two are the same', () => {
