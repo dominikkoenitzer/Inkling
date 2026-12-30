@@ -103,9 +103,9 @@ type Json = Record<string, unknown>
 
 const isObject = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v)
 
-/** The file's JSON and how it was laid out. Missing or empty reads as {}. Throws on anything else. */
-function readJson(file: string): { data: Json; bom: boolean; indent: string | number; newline: boolean; exists: boolean } {
-  if (!fs.existsSync(file)) return { data: {}, bom: false, indent: 2, newline: true, exists: false }
+/** The file's JSON, its text without a BOM, and how it was laid out. Missing or empty reads as {}. Throws on anything else. */
+function readJson(file: string): { data: Json; text: string; bom: boolean; indent: string | number; newline: boolean; exists: boolean } {
+  if (!fs.existsSync(file)) return { data: {}, text: '', bom: false, indent: 2, newline: true, exists: false }
   const raw = fs.readFileSync(file, 'utf8')
   const bom = raw.startsWith('\uFEFF')
   const text = bom ? raw.slice(1) : raw
@@ -113,7 +113,121 @@ function readJson(file: string): { data: Json; bom: boolean; indent: string | nu
   if (!isObject(data)) throw new Error('not a JSON object')
   const lead = /\n([ \t]+)"/.exec(text)?.[1]
   const indent = !lead ? 2 : lead.startsWith('\t') ? '\t' : lead.length
-  return { data, bom, indent, newline: text.endsWith('\n') || !text.trim(), exists: true }
+  return { data, text, bom, indent, newline: text.endsWith('\n') || !text.trim(), exists: true }
+}
+
+// The edits below work on the file's text, so every byte outside Inkling's entry stays as it was.
+// They only run on text JSON.parse has already taken.
+
+/** Where one member of a JSON object stands in the text. */
+interface Member {
+  key: string
+  start: number
+  keyEnd: number
+  valueStart: number
+  valueEnd: number
+}
+
+/** Where a JSON object stands in the text: its braces and its members. */
+interface Span {
+  open: number
+  close: number
+  members: Member[]
+}
+
+interface Layout {
+  unit: string
+  nl: string
+}
+
+const skipSpace = (text: string, i: number): number => {
+  while (i < text.length && ' \t\r\n'.includes(text[i])) i++
+  return i
+}
+
+function skipString(text: string, i: number): number {
+  for (let end = text.indexOf('"', i + 1); ; end = text.indexOf('"', end + 1)) {
+    let slashes = 0
+    while (text[end - 1 - slashes] === '\\') slashes++
+    if (slashes % 2 === 0) return end + 1
+  }
+}
+
+// A string, or a bracket outside strings; lets a list or object be skipped without a step per character.
+const TOKENS = /"[^"\\]*(?:\\.[^"\\]*)*"|[[\]{}]/g
+
+function skipValue(text: string, i: number): number {
+  if (text[i] === '"') return skipString(text, i)
+  if (text[i] === '{' || text[i] === '[') {
+    let depth = 0
+    TOKENS.lastIndex = i
+    for (let m = TOKENS.exec(text); m; m = TOKENS.exec(text)) {
+      if (m[0] === '{' || m[0] === '[') depth++
+      else if ((m[0] === '}' || m[0] === ']') && --depth === 0) return TOKENS.lastIndex
+    }
+    return text.length
+  }
+  while (i < text.length && !',]} \t\r\n'.includes(text[i])) i++
+  return i
+}
+
+function objectAt(text: string, open: number): Span {
+  const members: Member[] = []
+  let i = skipSpace(text, open + 1)
+  while (text[i] !== '}') {
+    const keyEnd = skipString(text, i)
+    const valueStart = skipSpace(text, skipSpace(text, keyEnd) + 1)
+    const valueEnd = skipValue(text, valueStart)
+    members.push({ key: JSON.parse(text.slice(i, keyEnd)) as string, start: i, keyEnd, valueStart, valueEnd })
+    i = skipSpace(text, valueEnd)
+    if (text[i] === ',') i = skipSpace(text, i + 1)
+  }
+  return { open, close: i, members }
+}
+
+/** The member JSON.parse reads for `key`: the last one of that name. */
+const memberOf = (span: Span, key: string): Member | undefined => span.members.filter((m) => m.key === key).pop()
+
+/** The white space the line holding position `i` starts with. */
+function indentAt(text: string, i: number): string {
+  const start = text.lastIndexOf('\n', i - 1) + 1
+  return /^[ \t]*/.exec(text.slice(start))?.[0] ?? ''
+}
+
+const render = (value: unknown, indent: string, layout: Layout | null): string =>
+  layout ? JSON.stringify(value, null, layout.unit).split('\n').join(layout.nl + indent) : JSON.stringify(value)
+
+/** Sets `key` in the object at `span` to `value`: its value text is replaced, or one member is added after the last. */
+function setMember(text: string, span: Span, key: string, value: unknown, layout: Layout): string {
+  const found = memberOf(span, key)
+  if (found) {
+    const multi = text.slice(found.valueStart, found.valueEnd).includes('\n')
+    return text.slice(0, found.valueStart) + render(value, indentAt(text, found.start), multi ? layout : null) + text.slice(found.valueEnd)
+  }
+  const last = span.members[span.members.length - 1]
+  if (last) {
+    let gapStart = last.start
+    while (' \t\r\n'.includes(text[gapStart - 1])) gapStart--
+    const gap = text.slice(gapStart, last.start)
+    const member = JSON.stringify(key) + text.slice(last.keyEnd, last.valueStart) + render(value, indentAt(text, last.start), gap.includes('\n') ? layout : null)
+    return text.slice(0, last.valueEnd) + ',' + gap + member + text.slice(last.valueEnd)
+  }
+  // An empty object: laid out on lines like the rest of the file, or on one line in a file that is one line.
+  if (span.open !== skipSpace(text, 0) && !text.trim().includes('\n')) return text.slice(0, span.open + 1) + `${JSON.stringify(key)}:${JSON.stringify(value)}` + text.slice(span.close)
+  const outer = indentAt(text, span.open)
+  const inner = outer + layout.unit
+  const member = `${JSON.stringify(key)}: ${render(value, inner, layout)}`
+  return text.slice(0, span.open + 1) + layout.nl + inner + member + layout.nl + outer + text.slice(span.close)
+}
+
+/** Takes `key` out of the object at `span`, with the comma and the white space that came with it. */
+function removeMember(text: string, span: Span, key: string): string {
+  const found = memberOf(span, key)
+  if (!found) return text
+  const at = span.members.indexOf(found)
+  if (span.members.length === 1) return text.slice(0, span.open + 1) + text.slice(span.close)
+  if (at === span.members.length - 1) return text.slice(0, span.members[at - 1].valueEnd) + text.slice(found.valueEnd)
+  return text.slice(0, found.start) + text.slice(span.members[at + 1].start)
 }
 
 /** Inkling's key in a server list: ours by name, or an entry that starts some Inkling with --mcp. */
@@ -157,20 +271,26 @@ const WRITE_FAILED = "Could not write the assistant's settings file."
 const ODD_LIST = "The assistant's server list is not in a form Inkling knows, so the file was left alone."
 
 /**
- * Rewrites a JSON file through `change`. The original is copied next to it while the new
- * one is written and checked, put back if anything fails, and removed afterwards.
+ * Rewrites a JSON file through `change`, which gets its text and returns the new text. The
+ * original is copied next to it while the new one is written and checked, put back if anything
+ * fails, and removed afterwards.
  */
-function rewrite(file: string, change: (data: Json) => void): void {
+function rewrite(file: string, change: (text: string, data: Json, layout: Layout) => string): void {
   let current: ReturnType<typeof readJson>
   try {
     current = readJson(file)
   } catch {
     throw new Error("The assistant's settings file is not valid JSON, so it was left alone. Fix it, or use Copy setup and add Inkling by hand.")
   }
-  const before = JSON.stringify(current.data)
-  change(current.data)
-  if (current.exists && JSON.stringify(current.data) === before) return
-  const text = (current.bom ? '\uFEFF' : '') + JSON.stringify(current.data, null, current.indent) + (current.newline ? '\n' : '')
+  const layout = {
+    unit: typeof current.indent === 'number' ? ' '.repeat(current.indent) : current.indent,
+    nl: current.text.includes('\r\n') ? '\r\n' : '\n'
+  }
+  const empty = !current.text.trim()
+  const base = empty ? '{}' : current.text
+  const changed = change(base, current.data, layout)
+  if (current.exists && changed === base) return
+  const text = (current.bom ? '\uFEFF' : '') + changed + (empty && current.newline ? layout.nl : '')
 
   const copy = `${file}.inkling-backup`
   const temp = `${file}.inkling-tmp`
@@ -221,12 +341,12 @@ function target(p: Places, id: AssistantId): Target {
 /** Adds Inkling to the assistant's list, or points an old entry at this copy. */
 export function connectAssistant(p: Places, id: AssistantId, l: Launch): AssistantStatus[] {
   const t = target(p, id)
-  rewrite(t.file, (data) => {
+  rewrite(t.file, (text, data, layout) => {
     if (data.mcpServers !== undefined && !isObject(data.mcpServers)) throw new Error(ODD_LIST)
-    const servers = isObject(data.mcpServers) ? data.mcpServers : {}
-    const key = findKey(servers) ?? KEY
-    servers[key] = t.entry(l)
-    data.mcpServers = servers
+    const top = objectAt(text, skipSpace(text, 0))
+    if (!isObject(data.mcpServers)) return setMember(text, top, 'mcpServers', { [KEY]: t.entry(l) }, layout)
+    const list = memberOf(top, 'mcpServers') as Member
+    return setMember(text, objectAt(text, list.valueStart), findKey(data.mcpServers) ?? KEY, t.entry(l), layout)
   })
   return assistantStatus(p, l)
 }
@@ -234,13 +354,15 @@ export function connectAssistant(p: Places, id: AssistantId, l: Launch): Assista
 /** Takes Inkling out of the assistant's list; every other server stays. */
 export function disconnectAssistant(p: Places, id: AssistantId, l: Launch): AssistantStatus[] {
   const t = target(p, id)
-  rewrite(t.file, (data) => {
-    if (!isObject(data.mcpServers)) return
+  rewrite(t.file, (text, data) => {
+    if (!isObject(data.mcpServers)) return text
     const key = findKey(data.mcpServers)
-    if (key === null) return
-    delete data.mcpServers[key]
+    if (key === null) return text
+    const top = objectAt(text, skipSpace(text, 0))
     // A list that only ever held Inkling goes too, so the file is as it was before Connect.
-    if (Object.keys(data.mcpServers).length === 0) delete data.mcpServers
+    if (Object.keys(data.mcpServers).length === 1) return removeMember(text, top, 'mcpServers')
+    const list = memberOf(top, 'mcpServers') as Member
+    return removeMember(text, objectAt(text, list.valueStart), key)
   })
   return assistantStatus(p, l)
 }

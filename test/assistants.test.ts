@@ -70,6 +70,40 @@ describe('connectAssistant', () => {
     expect(leftovers(home)).toEqual([])
   })
 
+  it('changes the file by the one entry and nothing else, byte for byte', () => {
+    const files = '"files": { "command": "f", "args": ["-a"] }'
+    const before = [
+      '{',
+      '  "10": "ten",',
+      '  "2": "two",',
+      '  "id": 12345678901234567890,',
+      '  "ratio": 1.0,',
+      '  "name": "Caf\\u00e9",',
+      '  "allowed": ["Read", "Write"],',
+      '  "theme": "light",',
+      '  "theme": "dark",',
+      '  "mcpServers": {',
+      `    ${files}`,
+      '  }',
+      '}',
+      ''
+    ].join('\r\n')
+    const entry = ['', '    "inkling": {', '      "type": "stdio",', '      "command": "/Apps/Inkling/Inkling",', '      "args": [', '        "--mcp"', '      ],', '      "env": {}', '    }'].join('\r\n')
+    write(cliFile(), before)
+    connectAssistant(places, 'terminal', launch)
+    expect(fs.readFileSync(cliFile(), 'utf8')).toBe(before.replace(files, `${files},${entry}`))
+    expect(states()['terminal']).toBe('on')
+    disconnectAssistant(places, 'terminal', launch)
+    expect(fs.readFileSync(cliFile(), 'utf8')).toBe(before)
+
+    const oneLine = '{"a":[1,2],"mcpServers":{"files":{"command":"f","args":[]}}}'
+    write(cliFile(), oneLine)
+    connectAssistant(places, 'terminal', launch)
+    expect(fs.readFileSync(cliFile(), 'utf8')).toBe(oneLine.replace('[]}}}', `[]},"inkling":${JSON.stringify({ type: 'stdio', command: launch.command, args: ['--mcp'], env: {} })}}}`))
+    disconnectAssistant(places, 'terminal', launch)
+    expect(fs.readFileSync(cliFile(), 'utf8')).toBe(oneLine)
+  })
+
   it('makes the desktop file when the app has none yet, and keeps tabs and a BOM', () => {
     fs.mkdirSync(join(home, '.config', 'Claude'), { recursive: true })
     connectAssistant(places, 'desktop', launch)
@@ -173,6 +207,14 @@ describe('disconnectAssistant', () => {
     connectAssistant(places, 'desktop', launch)
     disconnectAssistant(places, 'desktop', launch)
     expect(fs.readFileSync(desktopFile(), 'utf8')).toBe(text)
+  })
+
+  it('leaves an empty file as it is', () => {
+    for (const text of ['', '  \n']) {
+      write(cliFile(), text)
+      disconnectAssistant(places, 'terminal', launch)
+      expect(fs.readFileSync(cliFile(), 'utf8')).toBe(text)
+    }
   })
 
   it('does not rewrite a file that has no Inkling in it', () => {
