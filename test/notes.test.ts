@@ -74,6 +74,21 @@ describe('updateNote after a soft delete', () => {
 })
 
 describe('searchQuery', () => {
+  it('puts notes called what was typed before the to-dos and texts that only mention it', () => {
+    const wanted = createNote({ notebook_id: 1, title: 'Lecture 2 January', content: doc('plants and their cells '.repeat(200)) })
+    createNote({ notebook_id: 1, title: 'Lecture 20 January', content: doc('rocks') })
+    const list = createNote({ notebook_id: 1, title: 'List', content: doc('things') })
+    for (let i = 1; i <= 30; i++) {
+      db.prepare(`INSERT INTO tasks (id, note_id, title, status) VALUES (?, ?, 'lecture 2 january', 'todo')`).run(i, list.id)
+      db.prepare(`INSERT INTO search_index (title, content_text, source_type, source_id) VALUES ('lecture 2 january', '', 'task', ?)`).run(String(i))
+    }
+    db.exec(`INSERT INTO flashcard_decks (id, name) VALUES (1, 'Lecture 2 January')`)
+    db.exec(`INSERT INTO search_index (title, content_text, source_type, source_id) VALUES ('Lecture 2 January', '', 'deck', '1')`)
+    expect(searchQuery('lecture').slice(0, 3).map((r) => r.source_type)).toEqual(['note', 'note', 'deck'])
+    expect(searchQuery('lecture 2 jan')[0]).toMatchObject({ source_type: 'note', source_id: wanted.id })
+    expect(searchQuery('lecture')).toHaveLength(20)
+  })
+
   it('skips an index row that still points at a trashed page', () => {
     const note = createNote({ notebook_id: 1, title: 'Chapter 2', content: doc('mitochondria') })
     db.prepare(`UPDATE notes SET deleted_at = ? WHERE id = ?`).run(new Date().toISOString(), note.id)
