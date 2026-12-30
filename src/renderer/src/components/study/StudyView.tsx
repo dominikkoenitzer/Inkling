@@ -459,6 +459,12 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
     }
   }
 
+  // A textarea stays scrolled to where the caret was, so a long card would show only its end.
+  const leave = (e: React.FocusEvent<HTMLTextAreaElement>): void => {
+    e.currentTarget.scrollLeft = 0
+    save()
+  }
+
   const field = 'min-w-0 rounded-md px-1.5 py-1 text-sm transition-colors hover:bg-hover focus:bg-raised focus:ring-1 focus:ring-accent'
   // Leaving the field saves; Escape drops the edit first, so the save puts the card's text back.
   const keys = (e: React.KeyboardEvent<HTMLTextAreaElement>): void =>
@@ -482,7 +488,7 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
           dirty.current = true
           setFront(e.target.value)
         }}
-        onBlur={save}
+        onBlur={leave}
         onKeyDown={keys}
         aria-label="Front"
       />
@@ -495,7 +501,7 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
           dirty.current = true
           setBack(e.target.value)
         }}
-        onBlur={save}
+        onBlur={leave}
         onKeyDown={keys}
         aria-label="Back"
       />
