@@ -24,6 +24,10 @@ export function TodayView(): React.JSX.Element {
   const [failed, setFailed] = useState(false)
   // Ticked rows stay on screen, struck through, until the next visit.
   const [ticked, setTicked] = useState<Set<number>>(new Set())
+  // Loads started so far; for a ticked row, how many had started when its last click was saved.
+  const loads = useRef(0)
+  const savedAt = useRef(new Map<number, number>())
+  const clicks = useRef(new Map<number, number>())
   // Rows that join or leave after the first load slide in and out.
   const taskList = useRef<HTMLUListElement>(null)
   const deckList = useRef<HTMLUListElement>(null)
@@ -32,9 +36,18 @@ export function TodayView(): React.JSX.Element {
 
   useEffect(() => {
     let stale = false
+    const started = ++loads.current
     Promise.all([api.tasks.open(), api.decks.list()]).then(
       ([t, d]) => {
         if (stale) return
+        // A ticked row that a load begun after its save still finds open was opened again elsewhere, as by an assistant.
+        setTicked((prev) => {
+          const reopened = t.filter((x) => prev.has(x.id) && (savedAt.current.get(x.id) ?? started) < started)
+          if (reopened.length === 0) return prev
+          const next = new Set(prev)
+          for (const x of reopened) next.delete(x.id)
+          return next
+        })
         // Rows keep their place while you work through the list: known rows update in
         // place, ticked ones stay, new ones join at the end.
         setTasks((prev) => {
@@ -57,6 +70,9 @@ export function TodayView(): React.JSX.Element {
 
   const toggle = (t: OpenTask): void => {
     const done = !ticked.has(t.id)
+    const click = (clicks.current.get(t.id) ?? 0) + 1
+    clicks.current.set(t.id, click)
+    savedAt.current.delete(t.id)
     setTicked((prev) => {
       const next = new Set(prev)
       if (done) next.add(t.id)
@@ -64,14 +80,19 @@ export function TodayView(): React.JSX.Element {
       return next
     })
     void setTaskDone(t.id, done).then((saved) => {
-      if (saved !== undefined) bumpData('notes')
-      else
+      if (saved !== undefined) {
+        if (done && clicks.current.get(t.id) === click) savedAt.current.set(t.id, loads.current)
+        bumpData('notes')
+      } else {
+        // An untick that failed leaves the saved tick standing.
+        if (!done && clicks.current.get(t.id) === click) savedAt.current.set(t.id, loads.current)
         setTicked((prev) => {
           const next = new Set(prev)
           if (done) next.delete(t.id)
           else next.add(t.id)
           return next
         })
+      }
     })
   }
 
