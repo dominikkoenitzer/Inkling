@@ -63,6 +63,12 @@ function Assistants(): React.JSX.Element {
       say(connect ? `Connected. Restart the ${a.name.toLowerCase()} to use Inkling there.` : `Disconnected from the ${a.name.toLowerCase()}.`)
     } catch (err) {
       say(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err))
+      // The file may have changed since the list was read, so the row shows what it holds now.
+      try {
+        setList(await api.assistants.list())
+      } catch {
+        // the rows it had stay
+      }
     } finally {
       setBusy(null)
     }
