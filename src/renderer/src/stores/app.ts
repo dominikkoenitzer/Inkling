@@ -350,6 +350,7 @@ export async function deleteNote(noteId: number, title: string | null): Promise<
   }
   bumpData('notes')
   bumpData('tasks')
+  bumpData('decks') // the note's deck is hidden with it
   forgetPlace(noteId)
   // Opened again in the meantime: it is gone now, so close it.
   if (useApp.getState().selectedNoteId === noteId) useApp.setState({ selectedNoteId: null })
@@ -366,6 +367,7 @@ export async function deleteNote(noteId: number, title: string | null): Promise<
         () => {
           bumpData('notes')
           bumpData('tasks')
+          bumpData('decks')
           useApp.getState().openNote(ids[ids.length - 1])
         },
         () => useApp.getState().showToast({ message: 'Could not bring the note back.' })
