@@ -162,7 +162,7 @@ export function createServer(dataDir: string, version: string): McpServer {
         limit: limit(200, 50),
         offset: z.number().int().min(0).optional().describe('How many to skip, for the next page.'),
         changedSince: z.string().max(40).optional().describe('Only notes changed on or after this day, ISO 8601. Notes keep the day of a change, not its time.'),
-        inTrash: z.boolean().optional().describe('List the notes in the trash instead, newest deletion first.')
+        inTrash: z.boolean().optional().describe('List the notes in the trash instead, latest day of deletion first.')
       },
       outputSchema: {
         notes: z.array(z.object({ ...noteShape, deletedAt: z.string().optional().describe('When it went to the trash.') })),
