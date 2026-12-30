@@ -109,8 +109,8 @@ function renderList(node: PMNode, marker: (index: number, item: PMNode) => strin
     // every line of the other blocks moves in past the list marker, though not past a task's box
     const pad = ' '.repeat(head.indexOf(' ') + 1)
     const blocks = renderBlocks(kids.filter((_k, ki) => ki !== firstParaIdx))
-    // a rule right under the item's text would read as its heading underline; text dashes are escaped
-    const gap = blocks.startsWith('---') ? '\n\n' : '\n'
+    // a rule under the text would read as its heading underline, and two spaces ending the text would join the next block as a line break
+    const gap = blocks.startsWith('---') || / {2,}$/.test(firstText) ? '\n\n' : '\n'
     const indent = (text: string): string =>
       text
         .split('\n')

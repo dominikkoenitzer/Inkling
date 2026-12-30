@@ -831,6 +831,20 @@ describe('editNote', () => {
     tools.editNote({ id: note.id, oldText: 'rinse', newText: 'wash', replaceAll: true })
     expect(stored(note.id).content).toEqual(JSON.parse(JSON.stringify(blocks).replace(/rinse/g, 'wash')))
   })
+
+  it('keeps two paragraphs of a list item apart when the first ends in spaces', () => {
+    const note = tools.createNote({ title: 'Lab' })
+    const para = (text: string): Node => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const answer = para('  a phosphate')
+    const list: Node = { type: 'bulletList', content: [{ type: 'listItem', content: [para('Parts ::  '), answer] }, { type: 'listItem', content: [para('other')] }] }
+    repos.updateNote(note.id, { content: JSON.stringify({ type: 'doc', content: [list] }) })
+
+    tools.editNote({ id: note.id, oldText: 'other', newText: 'another' })
+    const item = stored(note.id).content![0].content![0]
+    expect(item.content).toHaveLength(2)
+    expect(item.content![1]).toEqual(answer)
+    expect(extractNoteCardLines(stored(note.id) as never).map((l) => [l.front, l.back])).toEqual([['Parts', 'a phosphate']])
+  })
 })
 
 describe('undoEdit', () => {
