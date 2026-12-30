@@ -194,10 +194,10 @@ export function onActivateKey(run: () => void): (e: KeyboardEvent<HTMLElement>) 
 }
 
 /** A keydown in a text field: Enter commits it, and Escape cancels its edit when `cancel` is given. */
-export function editKey(
-  e: KeyboardEvent<HTMLInputElement>,
-  commit: (field: HTMLInputElement) => void,
-  cancel?: (field: HTMLInputElement) => void
+export function editKey<T extends HTMLInputElement | HTMLTextAreaElement>(
+  e: KeyboardEvent<T>,
+  commit: (field: T) => void,
+  cancel?: (field: T) => void
 ): void {
   // Enter that ends a word in an input method belongs to the input method.
   if (e.nativeEvent.isComposing) return

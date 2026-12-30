@@ -405,7 +405,7 @@ function DeckDetail({ deck, onDeleted }: { deck: Deck; onDeleted: () => void }):
   )
 }
 
-function CardRow({ card, motion }: { card: Card; motion: RowProps }): React.JSX.Element {
+export function CardRow({ card, motion }: { card: Card; motion: RowProps }): React.JSX.Element {
   const due = dueIn(storedTime(card.next_review_date), new Date().getTime())
   // A card made from a note line belongs to that line: an edit here would be undone by the
   // next Flashcards press, so it is shown as text and edited in the note.
@@ -461,7 +461,7 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
 
   const field = 'min-w-0 rounded-md px-1.5 py-1 text-sm transition-colors hover:bg-hover focus:bg-raised focus:ring-1 focus:ring-accent'
   // Leaving the field saves; Escape drops the edit first, so the save puts the card's text back.
-  const keys = (e: React.KeyboardEvent<HTMLInputElement>): void =>
+  const keys = (e: React.KeyboardEvent<HTMLTextAreaElement>): void =>
     editKey(
       e,
       (el) => el.blur(),
@@ -473,8 +473,10 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
 
   return (
     <li {...motion} className="motion-row group grid grid-cols-[1fr_1fr_auto] items-center gap-2 border-b border-edge py-1.5">
-      <input
-        className={field}
+      <textarea
+        rows={1}
+        wrap="off"
+        className={`${field} resize-none overflow-hidden field-sizing-content`}
         value={front}
         onChange={(e) => {
           dirty.current = true
@@ -484,8 +486,10 @@ function EditableCardRow({ card, due, motion }: { card: Card; due: string; motio
         onKeyDown={keys}
         aria-label="Front"
       />
-      <input
-        className={`${field} text-muted`}
+      <textarea
+        rows={1}
+        wrap="off"
+        className={`${field} resize-none overflow-hidden field-sizing-content text-muted`}
         value={back}
         onChange={(e) => {
           dirty.current = true
