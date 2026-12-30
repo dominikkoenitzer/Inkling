@@ -37,8 +37,9 @@ export type NoteCardLineAt = NoteCardLine & { paragraph: number }
 /**
  * The card lines of a TipTap doc in document order, with the line id an earlier sync
  * stamped. Indented paragraphs right after a card line continue its answer, one line each.
+ * With `open`, a `Term ::` line whose answer lines are not in `doc` is kept too.
  */
-export function extractNoteCardLines(doc: Record<string, unknown>): NoteCardLineAt[] {
+export function extractNoteCardLines(doc: Record<string, unknown>, open = false): NoteCardLineAt[] {
   const lines: NoteCardLineAt[] = []
   let paragraph = 0
   const walk = (n: { content?: unknown[] }): void => {
@@ -62,7 +63,7 @@ export function extractNoteCardLines(doc: Record<string, unknown>): NoteCardLine
     }
   }
   walk(doc)
-  return lines.filter((l) => l.back || hasCloze(l.front))
+  return open ? lines : lines.filter((l) => l.back || hasCloze(l.front))
 }
 
 /**

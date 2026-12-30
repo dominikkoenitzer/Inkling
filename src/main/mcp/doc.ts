@@ -7,6 +7,7 @@ import { blockMarkdownInDoc, tiptapDocToMarkdown } from '@shared/markdown'
 import { markdownToDoc } from '@shared/markdownToDoc'
 import { extractNoteTaskItems, stampTaskIds } from '@shared/noteTasks'
 import { extractNoteCardLines, stampCardLines } from '@shared/noteCards'
+import { hasCloze } from '@shared/cloze'
 
 export type Block = Record<string, unknown>
 export type Doc = { type: 'doc'; content: Block[] }
@@ -76,15 +77,22 @@ export function findSection(blocks: Block[], name: string): Section {
   return { heading: at, end, level }
 }
 
-/** Picks an old id for each new key: the same text first, then, with `inOrder`, what is left in order. */
-function matchIds(old: Array<{ key: string; id: number }>, keys: string[], inOrder: boolean): number[] {
+/**
+ * Picks an old id for each new key: the same text first, then, with `inOrder`, what is left in order.
+ * With `open`, a leftover id goes only to a line of the same kind (answer still to come or not).
+ */
+function matchIds(old: Array<{ key: string; id: number; open?: boolean }>, keys: string[], inOrder: boolean, open?: boolean[]): number[] {
   const free = [...old]
   const out = keys.map((key) => {
     const at = free.findIndex((o) => o.key === key)
     return at === -1 ? 0 : free.splice(at, 1)[0].id
   })
   if (!inOrder) return out
-  return out.map((id) => (id > 0 ? id : (free.shift()?.id ?? 0)))
+  return out.map((id, i) => {
+    if (id > 0) return id
+    const at = free.findIndex((o) => !open || !!o.open === open[i])
+    return at === -1 ? 0 : free.splice(at, 1)[0].id
+  })
 }
 
 /**
@@ -95,11 +103,15 @@ function matchIds(old: Array<{ key: string; id: number }>, keys: string[], inOrd
  */
 export function carryIds(oldBlocks: Block[], newBlocks: Block[], inOrder = false): Block[] {
   const oldTasks = extractNoteTaskItems(docOf(oldBlocks)).flatMap((i) => (i.taskId !== null ? [{ key: i.title, id: i.taskId }] : []))
-  const oldLines = extractNoteCardLines(docOf(oldBlocks)).flatMap((l) => (l.lineId !== null ? [{ key: l.front, id: l.lineId }] : []))
+  // A `Term ::` line whose answer lines lie outside these blocks counts too, kept apart from whole card lines.
+  const isOpen = (l: { front: string; back: string }): boolean => !l.back && !hasCloze(l.front)
+  const oldLines = extractNoteCardLines(docOf(oldBlocks), true).flatMap((l) =>
+    l.lineId !== null ? [{ key: l.front, id: l.lineId, open: isOpen(l) }] : []
+  )
   let doc = docOf(newBlocks)
   doc = stampTaskIds(doc, matchIds(oldTasks, extractNoteTaskItems(doc).map((i) => i.title), inOrder))
-  const lines = extractNoteCardLines(doc)
-  const lineIds = matchIds(oldLines, lines.map((l) => l.front), inOrder)
+  const lines = extractNoteCardLines(doc, true)
+  const lineIds = matchIds(oldLines, lines.map((l) => l.front), inOrder, lines.map(isOpen))
   const perParagraph: number[] = []
   lines.forEach((l, i) => (perParagraph[l.paragraph] = lineIds[i]))
   return stampCardLines(doc, perParagraph).content
