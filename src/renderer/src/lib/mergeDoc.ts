@@ -361,9 +361,9 @@ function mergeBlocks(b: DocJson[], m: DocJson[], t: DocJson[]): DocJson[] {
  */
 export function replaceChanged(state: EditorState, next: PMNode): Transaction | null {
   const tr = state.tr
-  // A node whose attributes alone differ (a ticked to-do) gets them in place, so a cursor in its text stays.
+  // A node whose attributes alone differ (a ticked to-do) gets them in place, so a cursor in its text stays; other content means another node.
   const onlyMarkup = (a: PMNode | null | undefined, b: PMNode | null | undefined): b is PMNode =>
-    !!a && !!b && !a.isText && a.type === b.type && !a.sameMarkup(b)
+    !!a && !!b && !a.isText && a.type === b.type && !a.sameMarkup(b) && a.content.eq(b.content)
   for (;;) {
     const { doc } = tr
     const start = doc.content.findDiffStart(next.content)

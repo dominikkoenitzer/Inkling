@@ -347,6 +347,15 @@ describe('replaceChanged', () => {
     expect(afterBelow.selection.from).toBe(15)
   })
 
+  it('inserts a to-do above the one the cursor is in and leaves the cursor where it was', () => {
+    // 8 is between "Buy a" and "gar"; the new to-do above it is 12 long.
+    const state = stateOf(doc(list(todo('Buy agar', false))), 8)
+    const next = schema.nodeFromJSON(doc(list(todo('Call lab', true), todo('Buy agar', false))))
+    const after = state.apply(replaceChanged(state, next)!)
+    expect(after.doc.eq(next)).toBe(true)
+    expect(after.selection.from).toBe(20)
+  })
+
   it('makes no change when the two are the same', () => {
     const state = stateOf(doc(p('Hello')), 2)
     expect(replaceChanged(state, schema.nodeFromJSON(doc(p('Hello'))))).toBeNull()
