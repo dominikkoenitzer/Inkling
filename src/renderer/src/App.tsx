@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect } from 'react'
 import { Search } from 'lucide-react'
-import { useApp, watchDay, watchFocus, bumpData } from '@/stores/app'
+import { useApp, watchClose, watchDay, watchFocus, bumpData } from '@/stores/app'
 import { Sidebar } from '@/components/shell/Sidebar'
 import { MainPane } from '@/components/shell/MainPane'
 import { CommandPalette } from '@/components/shell/CommandPalette'
@@ -59,6 +59,9 @@ export default function App(): React.JSX.Element {
 
   // Pick up what an assistant wrote through the MCP server while the window was in the background.
   useEffect(() => watchFocus(), [])
+
+  // A card or deck name being typed in saves on blur, which closing the window does not send.
+  useEffect(() => watchClose(), [])
 
   // And while it is in front: the main process says when another process has written.
   useEffect(() => api.events.onDataChanged(() => window.dispatchEvent(new Event('inkling:outside-write'))), [])

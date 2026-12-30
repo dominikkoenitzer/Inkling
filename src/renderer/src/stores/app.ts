@@ -94,9 +94,16 @@ interface AppState {
   dismissToast(): void
 }
 
+/** A field that saves on blur gets that blur before its page goes, as a removed field sends none. */
+export function leaveField(): void {
+  const el = typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null)
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) el.blur()
+}
+
 /** Moves the main pane and remembers the page it leaves. */
 function go(next: Partial<AppState>): void {
   const before = useApp.getState()
+  if (!samePlace(placeOf(before), placeOf({ ...before, ...next })) || (next.reviewingDeckId ?? null) !== before.reviewingDeckId) leaveField()
   useApp.setState({ ...next, paletteOpen: false })
   const from = placeOf(before)
   if (before.reviewingDeckId === null && !samePlace(from, placeOf(useApp.getState()))) past.push(from)
@@ -186,6 +193,7 @@ export const useApp = create<AppState>((set, get) => ({
     let to = past.pop()
     while (to && now && samePlace(to, now)) to = past.pop()
     if (!to) return
+    leaveField()
     set({ view: to.view, selectedNoteId: to.view === 'notes' ? to.noteId : s.selectedNoteId, selectedDeckId: to.deckId, reviewingDeckId: null, paletteOpen: false })
   },
   // One overlay at a time.
@@ -232,6 +240,12 @@ export function watchDay(target: EventTarget = window): () => void {
     if (timer) clearTimeout(timer)
     target.removeEventListener('focus', onFocus)
   }
+}
+
+/** Closing the window saves the field being typed in, as leaving its page does. */
+export function watchClose(target: EventTarget = window): () => void {
+  target.addEventListener('beforeunload', leaveField)
+  return () => target.removeEventListener('beforeunload', leaveField)
 }
 
 /**
