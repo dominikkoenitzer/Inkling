@@ -18,7 +18,7 @@ const { useApp } = await import('../src/renderer/src/stores/app')
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const press = (key: string) => ({ key, preventDefault: () => {}, nativeEvent: { key, isComposing: false, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false } })
 
-function open(): { type(text: string): void; key(key: string): void; settle(): Promise<void> } {
+function open(): { type(text: string): void; key(key: string): void; settle(): Promise<void>; row(label: string): Element; render(): void } {
   const palette = hostComponent(CommandPalette as (p: object) => unknown, {})
   palette.render()
   const input = (): Element => palette.find((e) => e.type === 'input')[0]
@@ -26,7 +26,9 @@ function open(): { type(text: string): void; key(key: string): void; settle(): P
     type: (text) => ((input().props.onChange as (e: unknown) => void)({ target: { value: text } }), palette.render()),
     key: (key) => ((input().props.onKeyDown as (e: unknown) => void)(press(key)), palette.render()),
     // Past the wait before a search goes out, and its answer.
-    settle: async () => (await wait(200), palette.render(), await wait(0), palette.render())
+    settle: async () => (await wait(200), palette.render(), await wait(0), palette.render()),
+    row: (label) => palette.find((e) => e.type === 'button' && JSON.stringify(e.props.children).includes(`"${label}"`))[0],
+    render: () => palette.render()
   }
 }
 
@@ -73,5 +75,36 @@ describe('Enter in the search box before the answer is there', () => {
     expect(useApp.getState().paletteOpen).toBe(true)
     p.key('Enter')
     expect(useApp.getState().selectedNoteId).toBe(7)
+  })
+})
+
+describe('the pointer resting over the results', () => {
+  beforeEach(() => {
+    useApp.setState({ view: 'today', selectedNoteId: null, paletteOpen: true, settingsOpen: false })
+  })
+
+  it('does not take the pick from the arrows when the list scrolls a row under it', () => {
+    const p = open()
+    p.key('ArrowDown')
+    p.key('ArrowDown')
+    // What the browser sends a row that slides under a pointer that did not move.
+    const props = p.row('Settings').props as Record<string, ((e: unknown) => void) | undefined>
+    props.onMouseEnter?.({ movementX: 0, movementY: 0 })
+    props.onMouseOver?.({ movementX: 0, movementY: 0 })
+    props.onMouseMove?.({ movementX: 0, movementY: 0 })
+    p.render()
+    p.key('Enter')
+    expect(useApp.getState().view).toBe('study')
+    expect(useApp.getState().settingsOpen).toBe(false)
+  })
+
+  it('still picks the row the pointer moves over', () => {
+    const p = open()
+    const props = p.row('Settings').props as Record<string, ((e: unknown) => void) | undefined>
+    props.onMouseEnter?.({ movementX: 3, movementY: 1 })
+    props.onMouseMove?.({ movementX: 3, movementY: 1 })
+    p.render()
+    p.key('Enter')
+    expect(useApp.getState().settingsOpen).toBe(true)
   })
 })

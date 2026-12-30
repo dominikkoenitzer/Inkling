@@ -171,7 +171,10 @@ export function CommandPalette({ closing = false, onGone = noop }: Exit): React.
                 role="option"
                 aria-selected={clamped === i}
                 tabIndex={-1}
-                onMouseEnter={() => setSelected(i)}
+                // Only a pointer that moves picks a row, not one the arrows scroll under a resting pointer.
+                onMouseMove={(e) => {
+                  if (e.movementX !== 0 || e.movementY !== 0) setSelected(i)
+                }}
                 onClick={() => runItem(item)}
                 aria-keyshortcuts={item.keys && ariaKeys(item.keys)}
                 className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm ${clamped === i ? 'bg-active text-ink' : 'text-ink'}`}
