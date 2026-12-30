@@ -58,6 +58,12 @@ describe('saving the export over a file that is there', () => {
     expect(readdirSync(dir)).toEqual(['Lab notes.md'])
   })
 
+  it.skipIf(process.platform === 'win32')('gives a new file the rights any new file gets', async () => {
+    writeFileSync(join(dir, 'plain.md'), '')
+    expect(await save('# Lab\n')).toMatchObject({ saved: true })
+    expect(statSync(mocks.picked).mode & 0o777).toBe(statSync(join(dir, 'plain.md')).mode & 0o777)
+  })
+
   it('saves under a name as long as the disk allows', async () => {
     mocks.picked = join(dir, `${'a'.repeat(252)}.md`)
     expect(await save('# Lab\n')).toMatchObject({ saved: true })

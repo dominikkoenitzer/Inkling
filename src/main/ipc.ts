@@ -102,7 +102,7 @@ export function registerIpc(): void {
     if (result.canceled || !result.filePath) return { saved: false, path: null }
     // A file that is there is replaced only once the new text is written in full; a link is written where it points.
     let file = result.filePath
-    let mode = 0o666
+    let mode: number | undefined
     let writable = true
     try {
       file = fs.realpathSync(file)
@@ -119,7 +119,8 @@ export function registerIpc(): void {
       try {
         if (!writable) throw Object.assign(new Error('read-only'), { code: 'EACCES' })
         fs.writeFileSync(temp, contents, { encoding: 'utf8', mode })
-        fs.chmodSync(temp, mode)
+        // a new file keeps the rights the system gives it; only one that was there passes its own on
+        if (mode !== undefined) fs.chmodSync(temp, mode)
         fs.renameSync(temp, file)
       } catch (err) {
         try {
