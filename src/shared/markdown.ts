@@ -127,7 +127,8 @@ function renderBlock(node: PMNode): string {
       return escapeBlockLines(renderInline(node.content))
     case 'heading': {
       const level = Math.min(Math.max(Number(node.attrs?.level ?? 1), 1), 6)
-      return `${'#'.repeat(level)} ${renderInline(node.content)}`
+      // a run of # at the end after a space would be read as the heading's closing marks
+      return `${'#'.repeat(level)} ${renderInline(node.content).replace(/(^|[ \t])(#+[ \t]*)$/, '$1\\$2')}`
     }
     case 'bulletList':
       return renderList(node, () => '- ')

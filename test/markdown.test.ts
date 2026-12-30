@@ -249,3 +249,14 @@ describe('tiptapDocToMarkdown', () => {
     expect(tiptapDocToMarkdown(doc([para([text('intro'), { type: 'hardBreak' }, text('  ~~~~')])]))).toBe('intro  \n  \\~\\~\\~\\~\n')
   })
 })
+
+describe('headings ending in a hash, read back', () => {
+  const heading = (t: string): unknown => ({ type: 'heading', attrs: { level: 2 }, content: [text(t)] })
+
+  it('keeps every hash that is part of the heading text', () => {
+    for (const t of ['C #', 'Item #', '#', '##', 'Notes ##', 'F# and C #']) {
+      const back = markdownToDoc(tiptapDocToMarkdown(doc([heading(t)])))
+      expect(back.content).toEqual([heading(t)])
+    }
+  })
+})
