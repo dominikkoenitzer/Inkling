@@ -123,7 +123,7 @@ Rules:
 - To make cards that stay with a note, write card lines into it, then call `make_flashcards_from_note`. It refuses when it would remove cards whose lines are gone; say so, and leave that to the user's Flashcards click.
 - Quizzing: show the question, wait for the user's answer, then show the answer and grade it by what they said. When unsure, ask them how it went.
 - Nothing can be deleted for good. Ask before `delete_note`. The server cannot change settings.
-- Before the first change in a session, the server copies the data into `backups/` as `assistant-` plus the date and keeps the last three.
+- Before the first change in a session, the server copies the data into `backups/` as `assistant-` plus a number and keeps the last three.
 - If a tool says Inkling needs to be opened first, ask the user to open Inkling once and try again. This happens before the first start and after an update. If it says the data is newer than this copy of Inkling, the command in the client's config starts an older Inkling than the one that last opened the data; ask the user to press Fix under Connect an AI assistant, or update the path.
 - Inkling can stay open while you work. The window shows your changes within a couple of seconds.
 

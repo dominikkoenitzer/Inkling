@@ -16,8 +16,8 @@ In the folder:
 
 - `inkling.db` is the whole library: notes, to-dos, decks, cards, review history and the theme.
 - `inkling.db-wal` and `inkling.db-shm` sit next to it while Inkling runs. Recent changes can be in the `-wal` file and not yet in `inkling.db`.
-- `backups/inkling-YYYY-MM-DDTHH-MM-SS.db` is a full copy made at every start, before anything else touches the file. The time is UTC. The newest five are kept.
-- `backups/assistant-YYYY-MM-DDTHH-MM-SS.db` is a full copy the MCP server makes before its first change in a session. The newest three are kept.
+- `backups/inkling-N.db` is a full copy made at every start, before anything else touches the file. The highest number is the newest. The newest five are kept.
+- `backups/assistant-N.db` is a full copy the MCP server makes before its first change in a session. The newest three are kept.
 
 Only one copy of Inkling runs at a time; a second launch brings the open window to the front. Inkling started with `--mcp` is the exception: it opens no window, runs beside the app and keeps its scratch files in `inkling-mcp` in the system temp folder, not in the data folder.
 

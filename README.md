@@ -88,7 +88,7 @@ Most assistants also show three ready prompts: plan my day, quiz me, and flashca
 How your notes stay safe:
 
 - Nothing is deleted for good. A deleted note waits in the trash for 30 days and the assistant can bring it back.
-- Before its first change in a session, your data is copied into `backups` as `assistant-` and the date. The last three are kept.
+- Before its first change in a session, your data is copied into `backups` as `assistant-` and a number. The last three are kept.
 - An edit changes only the lines it touches. A to-do that keeps its text keeps its date, and a reworded card line keeps its review history. Making flashcards from a note never removes a card; that stays your click in the app.
 - Its changes go through the same code as the app's own, so to-dos, flashcards and search stay in step.
 
