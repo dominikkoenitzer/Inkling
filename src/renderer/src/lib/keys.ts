@@ -112,6 +112,11 @@ export function ignoresShortcut(
   return !!el && (el.isContentEditable === true || TEXT_ENTRY.has(el.tagName ?? ''))
 }
 
+/** The one note Tab stops at, the open one or the first: a year of notes would take a Tab each. */
+export function tabStop(ids: number[], open: number | null): number | undefined {
+  return open !== null && ids.includes(open) ? open : ids[0]
+}
+
 /** Every element that might take focus from Tab; `canTab` says which really do. */
 export const TAB_STOPS = 'a[href], button, input, select, textarea, [tabindex]'
 

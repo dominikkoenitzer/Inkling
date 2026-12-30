@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Keyboard, Layers, Plus, Settings, Sun } from 'lucide-react'
 import { useApp, useVersion, type View } from '@/stores/app'
 import { loadNotes, peekDecks } from '@/lib/calls'
-import { ariaKeys, keyLabel, shortcutsKey } from '@/lib/keys'
+import { ariaKeys, keyLabel, shortcutsKey, tabStop } from '@/lib/keys'
 import { useRows } from '@/lib/motion'
 import type { Note } from '@shared/types'
 
@@ -153,6 +153,8 @@ function NotesList(): React.JSX.Element {
     buttons[Math.max(0, Math.min(buttons.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
   }
 
+  const stop = tabStop((rows ?? []).filter((r) => r.state !== 'leaving').map((r) => r.item.id), view === 'notes' ? selectedNoteId : null)
+
   return (
     <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" onKeyDown={onKey} onAnimationEnd={onAnimationEnd}>
       {notes === null && failed && <p className="px-2.5 py-1.5 text-sm text-faint">Could not load the notes.</p>}
@@ -165,6 +167,7 @@ function NotesList(): React.JSX.Element {
             key={r.key}
             {...row(r)}
             type="button"
+            tabIndex={n.id === stop ? 0 : -1}
             onClick={() => useApp.getState().openNote(n.id)}
             aria-current={active ? 'page' : undefined}
             className={`motion-row flex h-8 w-full items-center rounded-md px-2.5 text-left text-sm transition-colors ${
