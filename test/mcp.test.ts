@@ -816,6 +816,21 @@ describe('editNote', () => {
     expect(after[3].content![0]).toEqual(lists[3].content![0])
     expect(cards()).toBe(4)
   })
+
+  it('keeps the leading spaces of a line after a line break', () => {
+    const note = tools.createNote({ title: 'Lab' })
+    const text = (t: string): Node => ({ type: 'text', text: t })
+    const broken = (first: string, next: string): Node => ({ type: 'paragraph', content: [text(first), { type: 'hardBreak' }, text(next)] })
+    const blocks: Node[] = [
+      broken('Steps', '  rinse one'),
+      { type: 'bulletList', content: [{ type: 'listItem', content: [broken('Parts ::', '  a phosphate')] }, { type: 'listItem', content: [broken('one', '  rinse two')] }] },
+      { type: 'blockquote', content: [broken('Bases ::', '  adenine'), broken('quote', '  rinse three')] }
+    ]
+    repos.updateNote(note.id, { content: JSON.stringify({ type: 'doc', content: blocks }) })
+
+    tools.editNote({ id: note.id, oldText: 'rinse', newText: 'wash', replaceAll: true })
+    expect(stored(note.id).content).toEqual(JSON.parse(JSON.stringify(blocks).replace(/rinse/g, 'wash')))
+  })
 })
 
 describe('undoEdit', () => {

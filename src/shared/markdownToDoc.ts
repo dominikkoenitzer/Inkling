@@ -86,12 +86,12 @@ function startsBlock(line: string): boolean {
   return !!fenceOf(line) || RULE.test(line) || HEADING.test(line) || QUOTE.test(line) || !!listItem(line)
 }
 
-/** The first line plus any lines joined to it by hard breaks. */
-function takeParagraph(lines: string[], first: string, from: number): { para: string[]; next: number } {
+/** The first line plus any lines joined to it by hard breaks, each without up to `indent` columns. */
+function takeParagraph(lines: string[], first: string, from: number, indent: number): { para: string[]; next: number } {
   const para = [first]
   let i = from
   while (endsWithBreak(para[para.length - 1]) && i < lines.length && !isBlank(lines[i]) && !startsBlock(lines[i])) {
-    para.push(lines[i].trimStart())
+    para.push(stripIndent(lines[i], indent))
     i++
   }
   return { para, next: i }
@@ -165,7 +165,7 @@ function parseBlocks(lines: string[]): Node[] {
     }
 
     // Leading spaces stay: an indented line under a card line continues its answer.
-    const { para, next } = takeParagraph(lines, line, i + 1)
+    const { para, next } = takeParagraph(lines, line, i + 1, 0)
     out.push(paragraph(para))
     i = next
   }
@@ -207,7 +207,7 @@ function parseList(lines: string[], start: number, out: Node[]): number {
   while (i < lines.length) {
     const it = listItem(lines[i])
     if (!isSibling(it)) break
-    const { para, next } = takeParagraph(lines, it.text, i + 1)
+    const { para, next } = takeParagraph(lines, it.text, i + 1, it.column)
     i = next
 
     const child: string[] = []
