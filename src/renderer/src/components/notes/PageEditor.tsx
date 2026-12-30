@@ -247,8 +247,15 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
   const showNote = (note: Note): void => {
     if (!editor) return
     syncingRef.current = true
-    // Kept out of the undo history, or Ctrl+Z right after opening would empty the note.
-    editor.chain().setMeta('addToHistory', false).setContent(safeParse(note.content), { emitUpdate: false }).run()
+    const shown = contentRef.current === null ? null : readable(editor.schema, note.content)
+    if (shown) {
+      // Once open, only the range that changed, so the cursor and the undo steps stay where they were.
+      const tr = replaceChanged(editor.state, shown)
+      if (tr) editor.view.dispatch(tr.setMeta('addToHistory', false))
+    } else {
+      // Kept out of the undo history, or Ctrl+Z right after opening would empty the note.
+      editor.chain().setMeta('addToHistory', false).setContent(safeParse(note.content), { emitUpdate: false }).run()
+    }
     editor.setEditable(true, false)
     syncingRef.current = false
     setTitle(note.title ?? '')
@@ -406,6 +413,15 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
       </div>
     </div>
   )
+}
+
+/** A stored note's doc in the editor's schema, or null when the schema cannot read it. */
+function readable(schema: Schema, content: string): PMNode | null {
+  try {
+    return schema.nodeFromJSON(safeParse(content))
+  } catch {
+    return null
+  }
 }
 
 /** Stamps the ids through `stampNodeIds`, without scheduling a save for it. */
