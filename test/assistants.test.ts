@@ -162,6 +162,22 @@ describe('connectAssistant', () => {
     expect(leftovers(home)).toEqual([])
   })
 
+  // Making a link on Windows needs rights a test run may not have.
+  it.skipIf(process.platform === 'win32')('writes through a settings file that is a link, and the link stays', () => {
+    const real = join(home, 'dotfiles', 'claude.json')
+    write(real, '{"theme": "dark"}\n')
+    fs.symlinkSync(real, cliFile())
+    connectAssistant(places, 'terminal', launch)
+    expect(fs.lstatSync(cliFile()).isSymbolicLink()).toBe(true)
+    expect(read(real)).toMatchObject({ theme: 'dark', mcpServers: { inkling: { command: launch.command } } })
+    expect(states()['terminal']).toBe('on')
+    disconnectAssistant(places, 'terminal', launch)
+    expect(fs.lstatSync(cliFile()).isSymbolicLink()).toBe(true)
+    expect(fs.readFileSync(real, 'utf8')).toBe('{"theme": "dark"}\n')
+    expect(leftovers(home)).toEqual([])
+    expect(leftovers(join(home, 'dotfiles'))).toEqual([])
+  })
+
   it('leaves a broken file untouched and says so', () => {
     write(cliFile(), '{ broken')
     expect(() => connectAssistant(places, 'terminal', launch)).toThrow(/not valid JSON, so it was left alone/)

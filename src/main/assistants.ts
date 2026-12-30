@@ -281,7 +281,14 @@ const ODD_LIST = "The assistant's server list is not in a form Inkling knows, so
  * original is copied next to it while the new one is written and checked, put back if anything
  * fails, and removed afterwards.
  */
-function rewrite(file: string, change: (text: string, data: Json, layout: Layout) => string): void {
+function rewrite(path: string, change: (text: string, data: Json, layout: Layout) => string): void {
+  // A settings file that is a link is written where the link points, so the link stays.
+  let file = path
+  try {
+    if (fs.lstatSync(path).isSymbolicLink() && fs.existsSync(path)) file = fs.realpathSync(path)
+  } catch {
+    // not there yet
+  }
   let current: ReturnType<typeof readJson>
   try {
     current = readJson(file)
