@@ -53,9 +53,11 @@ function stripIndent(line: string, cols: number): string {
   return line.slice(i)
 }
 
-function dedent(lines: string[]): string[] {
+function dedent(lines: string[], most: number): string[] {
   const widths = lines.filter((l) => !isBlank(l)).map(indentOf)
-  const cut = widths.length > 0 ? Math.min(...widths) : 0
+  // Plain lines lose only up to the item's text column: spaces past it are the line's own, as at the top level.
+  const plain = lines.every((l) => isBlank(l) || !startsBlock(l.trimStart()))
+  const cut = widths.length > 0 ? Math.min(plain ? most : Infinity, ...widths) : 0
   // A blank line keeps its spaces past the cut: in a code block they are part of the code.
   return lines.map((l) => stripIndent(l, cut))
 }
@@ -178,6 +180,8 @@ interface Item {
   checked: boolean
   start: number
   text: string
+  /** The column the item's text starts at, one space past the marker. */
+  column: number
 }
 
 function listItem(line: string): Item | null {
@@ -185,10 +189,11 @@ function listItem(line: string): Item | null {
   if (!m) return null
   const indent = indentOf(m[1])
   const text = m[4] ?? ''
-  if (m[3] !== undefined) return { indent, kind: 'ordered', checked: false, start: Number(m[3]), text }
+  const column = indent + m[2].length + 1
+  if (m[3] !== undefined) return { indent, kind: 'ordered', checked: false, start: Number(m[3]), text, column }
   const task = /^\[([ xX])\](?:[ \t]+(.*))?$/.exec(text)
-  if (task) return { indent, kind: 'task', checked: task[1] !== ' ', start: 1, text: task[2] ?? '' }
-  return { indent, kind: 'bullet', checked: false, start: 1, text }
+  if (task) return { indent, kind: 'task', checked: task[1] !== ' ', start: 1, text: task[2] ?? '', column }
+  return { indent, kind: 'bullet', checked: false, start: 1, text, column }
 }
 
 /** Reads one list from `start` into `out` and returns the line after it. */
@@ -220,7 +225,7 @@ function parseList(lines: string[], start: number, out: Node[]): number {
       child.push(lines[i++])
     }
 
-    const content = [paragraph(para), ...parseBlocks(dedent(child))]
+    const content = [paragraph(para), ...parseBlocks(dedent(child, it.column))]
     items.push(
       first.kind === 'task' ? { type: 'taskItem', attrs: { checked: it.checked, taskId: null }, content } : { type: 'listItem', content }
     )

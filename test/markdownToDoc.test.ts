@@ -88,6 +88,14 @@ describe('markdownToDoc blocks', () => {
     )
   })
 
+  it('reads a code block, heading or quote indented past the item text as a block, and keeps the spaces of plain lines', () => {
+    const block = { type: 'codeBlock', attrs: { language: null }, content: [t('code')] }
+    expect(markdownToDoc('- a\n      ```\n      code\n      ```')).toEqual(doc(ul(li(p(t('a')), block))))
+    expect(markdownToDoc('- a\n      # H\n- b')).toEqual(doc(ul(li(p(t('a')), h(1, t('H'))), li(p(t('b'))))))
+    expect(markdownToDoc('1. a\n       > q')).toEqual(doc(ol(li(p(t('a')), { type: 'blockquote', content: [p(t('q'))] }))))
+    expect(markdownToDoc('- Parts ::\n    a phosphate\n\n    a sugar')).toEqual(doc(ul(li(p(t('Parts ::')), p(t('  a phosphate')), p(t('  a sugar'))))))
+  })
+
   it('starts a new list when the kind changes', () => {
     expect(markdownToDoc('- a\n- [ ] b\n1. c')).toEqual(doc(ul(li(p(t('a')))), tasks(task(false, p(t('b')))), ol(li(p(t('c'))))))
   })

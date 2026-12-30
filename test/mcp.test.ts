@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { openSqlite } from './sqlite'
 import { extractNoteTaskItems } from '../src/shared/noteTasks'
+import { extractNoteCardLines } from '../src/shared/noteCards'
 import { mergeDocs, mergeTitle, type DocJson } from '../src/renderer/src/lib/mergeDoc'
 import type { Card, Task } from '../src/shared/types'
 
@@ -790,6 +791,30 @@ describe('editNote', () => {
     expect(stored(note.id).content).toEqual([alpha, para(), para('Beta, longer'), para(), para(), para('Gamma'), para('Delta')])
     tools.editNote({ id: note.id, oldText: 'Beta, longer\n\nGamma', newText: 'Gamma' })
     expect(stored(note.id).content).toEqual([alpha, para(), para('Gamma'), para('Delta')])
+  })
+
+  it('keeps the indent of answer lines in a list item when another item changes', () => {
+    const note = tools.createNote({ title: 'Lab' })
+    const para = (text: string): Node => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const answer = [para('Parts ::'), para('  a phosphate'), para('\ta sugar')]
+    const lists: Node[] = [
+      { type: 'bulletList', content: [{ type: 'listItem', content: answer }, { type: 'listItem', content: [para('other')] }] },
+      { type: 'orderedList', content: [{ type: 'listItem', content: answer }, { type: 'listItem', content: [para('second')] }] },
+      { type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false, taskId: null }, content: answer }] },
+      { type: 'bulletList', content: [{ type: 'listItem', content: [para('top'), { type: 'bulletList', content: [{ type: 'listItem', content: answer }] }] }, { type: 'listItem', content: [para('last')] }] }
+    ]
+    repos.updateNote(note.id, { content: JSON.stringify({ type: 'doc', content: lists }) })
+    const cards = (): number => extractNoteCardLines(stored(note.id) as never).length
+    expect(cards()).toBe(4)
+
+    tools.editNote({ id: note.id, oldText: 'other', newText: 'another' })
+    tools.editNote({ id: note.id, oldText: 'second', newText: 'third' })
+    tools.editNote({ id: note.id, oldText: 'last', newText: 'final' })
+    const after = stored(note.id).content!
+    expect(after[0].content![0]).toEqual(lists[0].content![0])
+    expect(after[1].content![0]).toEqual(lists[1].content![0])
+    expect(after[3].content![0]).toEqual(lists[3].content![0])
+    expect(cards()).toBe(4)
   })
 })
 
