@@ -3,7 +3,7 @@
  * swaps. Only the blocks an edit touches are rebuilt from Markdown; every other block stays
  * as stored, ids and all. Pure, so it is tested without a database.
  */
-import { tiptapDocToMarkdown } from '@shared/markdown'
+import { blockMarkdownInDoc, tiptapDocToMarkdown } from '@shared/markdown'
 import { markdownToDoc } from '@shared/markdownToDoc'
 import { extractNoteTaskItems, stampTaskIds } from '@shared/noteTasks'
 import { extractNoteCardLines, stampCardLines } from '@shared/noteCards'
@@ -220,12 +220,17 @@ export function replaceText(blocks: Block[], oldText: string, newText: string, a
   const spans: Array<{ index: number; start: number; end: number }> = []
   let full = ''
   blocks.forEach((b, index) => {
-    const md = blockMarkdown(b)
+    const md = blockMarkdownInDoc(b)
     if (!md) return
     if (full) full += '\n\n'
     spans.push({ index, start: full.length, end: full.length + md.length })
     full += md
   })
+  // As read_note shows it: the end trimmed, then one line break.
+  const body = full.trimEnd()
+  while (spans.length > 0 && spans[spans.length - 1].start >= body.length) spans.pop()
+  if (spans.length > 0) spans[spans.length - 1].end = Math.min(spans[spans.length - 1].end, body.length)
+  full = body ? `${body}\n` : ''
 
   const matches: number[] = []
   for (let at = full.indexOf(oldText); at !== -1; at = full.indexOf(oldText, at + oldText.length)) matches.push(at)

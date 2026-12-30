@@ -161,6 +161,11 @@ function renderBlock(node: PMNode): string {
   }
 }
 
+/** One block as it stands inside a whole doc's Markdown, trailing spaces kept; empty for a blank line. */
+export function blockMarkdownInDoc(node: unknown): string {
+  return renderBlock(node as PMNode).replace(/\n+$/, '')
+}
+
 export function tiptapDocToMarkdown(doc: unknown): string {
   const root = doc as PMNode
   if (!root || !Array.isArray(root.content)) return ''
