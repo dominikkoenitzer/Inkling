@@ -938,6 +938,8 @@ describe('makeFlashcardsFromNote', () => {
     tools.appendToNote({ id: note.id, markdown: 'Gel :: Soft' })
     expect(() => tools.makeFlashcardsFromNote({ id: note.id })).toThrow(/would remove 1 card/)
     expect(linkedCards(note.id).map((c) => c.front)).toEqual(['Cell', 'Agar'])
+    // The button above a note is named Flashcards; the assistant passes the name on to the user.
+    expect(() => tools.makeFlashcardsFromNote({ id: note.id })).toThrow(/The user can press Flashcards in the note to do it\./)
   })
 
   it('says how to write card lines when there are none', () => {

@@ -458,7 +458,7 @@ export function createServer(dataDir: string, version: string): McpServer {
     {
       title: 'Make flashcards from a note',
       description:
-        'Turns the note\'s card lines into its own deck, like the Make flashcards button: "Term :: Definition" lines and lines with cloze gaps like "The {{c1::heart}} pumps blood". Run it again after adding lines; reworded lines keep their review history. Write the lines with append_to_note first.',
+        'Turns the note\'s card lines into its own deck, like the Flashcards button: "Term :: Definition" lines and lines with cloze gaps like "The {{c1::heart}} pumps blood". Run it again after adding lines; reworded lines keep their review history. Write the lines with append_to_note first.',
       inputSchema: { id: id.describe('The note id.') },
       outputSchema: {
         deckId: z.number(),

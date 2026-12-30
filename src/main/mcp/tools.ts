@@ -393,7 +393,7 @@ export function addFlashcards(input: {
 }
 
 /**
- * What the Make flashcards button in a note does: the note's `Term :: Definition` and cloze
+ * What the Flashcards button in a note does: the note's `Term :: Definition` and cloze
  * lines become the cards of its own deck. Refused, with nothing changed, if it would remove
  * a card whose line has gone; that stays the user's call in the app.
  */
@@ -423,7 +423,7 @@ export function makeFlashcardsFromNote(input: { id: number }): { deckId: number;
     if (removed > 0) {
       // Thrown inside the transaction, so the sync is rolled back too.
       throw new Error(
-        `This would remove ${removed} card${removed === 1 ? '' : 's'} whose line is no longer in the note, so nothing was changed. The user can press Make flashcards in the note to do it.`
+        `This would remove ${removed} card${removed === 1 ? '' : 's'} whose line is no longer in the note, so nothing was changed. The user can press Flashcards in the note to do it.`
       )
     }
     const perParagraph: number[] = []

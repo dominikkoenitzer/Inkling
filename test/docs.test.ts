@@ -79,4 +79,11 @@ describe('the toolbar names in the skill', () => {
     expect(clicked.length).toBeGreaterThan(0)
     expect(clicked.filter((said) => ![...names].some((name) => said === name || said.startsWith(`${name} `)))).toEqual([])
   })
+
+  it('match the button the MCP server tells the assistant about', () => {
+    const server = read('src/main/mcp/server.ts') + read('src/main/mcp/tools.ts')
+    const told = [...server.matchAll(/the ([A-Z][\w-]*(?: [a-z][\w-]*)*) button|press ([A-Z][\w-]*(?: [a-z][\w-]*)*) in the note/g)].map((m) => m[1] ?? m[2])
+    expect(told.length).toBeGreaterThan(0)
+    expect(told.filter((name) => !names.has(name))).toEqual([])
+  })
 })
