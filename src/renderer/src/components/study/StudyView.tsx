@@ -3,7 +3,7 @@ import { Trash2, Plus, ArrowLeft } from 'lucide-react'
 import { useApp, useVersion, bumpData } from '@/stores/app'
 import { addCard, createDeck, loadCards, loadDecks, peekNote, removeCard, removeDeck, renameDeck, updateCard } from '@/lib/calls'
 import { hasCloze } from '@shared/cloze'
-import { storedTime } from '@shared/day'
+import { localStamp, storedTime } from '@shared/day'
 import { dueIn } from '@shared/fsrs'
 import { Inky } from '@/components/Inky'
 import { Button, Code, IconBtn, inputCls, titleFieldCls } from '@/components/ui'
@@ -406,7 +406,7 @@ function DeckDetail({ deck, onDeleted }: { deck: Deck; onDeleted: () => void }):
 }
 
 export function CardRow({ card, motion }: { card: Card; motion: RowProps }): React.JSX.Element {
-  const due = dueIn(storedTime(card.next_review_date), new Date().getTime())
+  const due = dueIn(storedTime(localStamp(card.next_review_date)), new Date().getTime())
   // A card made from a note line belongs to that line: an edit here would be undone by the
   // next Flashcards press, so it is shown as text and edited in the note.
   if (card.source_line !== null) {
