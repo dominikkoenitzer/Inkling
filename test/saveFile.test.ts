@@ -58,6 +58,14 @@ describe('saving the export over a file that is there', () => {
     expect(readdirSync(dir)).toEqual(['Lab notes.md'])
   })
 
+  it('saves under a name as long as the disk allows', async () => {
+    mocks.picked = join(dir, `${'a'.repeat(252)}.md`)
+    expect(await save('# Lab\n')).toMatchObject({ saved: true })
+    expect(await save('# Again\n')).toMatchObject({ saved: true })
+    expect(readFileSync(mocks.picked, 'utf8')).toBe('# Again\n')
+    expect(readdirSync(dir)).toHaveLength(1)
+  })
+
   it('still refuses a file that is read-only', async () => {
     writeFileSync(mocks.picked, '# Older made-up notes\n', { mode: 0o444 })
     expect(await save('# Lab\n')).toMatchObject({ saved: false })

@@ -1,4 +1,5 @@
 import { app, clipboard, ipcMain, BrowserWindow, dialog, nativeTheme } from 'electron'
+import { dirname, join } from 'path'
 import fs from 'fs'
 import * as repos from './repos'
 import { assistantStatus, connectAssistant, disconnectAssistant, placesFor, setupJson, type AssistantId, type Launch } from './assistants'
@@ -112,7 +113,8 @@ export function registerIpc(): void {
     } catch {
       // not there yet, or read-only: then the write in place below refuses it as before
     }
-    const temp = `${file}.inkling-tmp`
+    // a short name of its own: the picked name may already be as long as the disk allows
+    const temp = join(dirname(file), `.inkling-${process.pid}.tmp`)
     try {
       try {
         if (!writable) throw Object.assign(new Error('read-only'), { code: 'EACCES' })
