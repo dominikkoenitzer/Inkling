@@ -169,7 +169,7 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
       if (!itemsEqual(items, lastItemsRef.current)) {
         // Rows and note in one step: an assistant's write between the two would be lost.
         const result = await api.notes.saveWithTasks(noteId, notebookId, patch, items, base)
-        if (!result) return // note was deleted out from under us
+        if (!result) return closeGone() // note was deleted out from under us
         if (!result.ids) {
           takeIn(result.note, schema)
           continue
@@ -185,7 +185,7 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
         saved = result.note
       } else {
         saved = await api.notes.update(noteId, patch, base)
-        if (!saved) return // note was deleted out from under us
+        if (!saved) return closeGone() // note was deleted out from under us
         if (saved.content !== patch.content || saved.title !== patch.title) {
           takeIn(saved, schema)
           continue
@@ -197,6 +197,11 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
       bumpData('notes')
       return
     }
+  }
+
+  /** Closes the page once a save finds the note trashed elsewhere, as the check on focus does, so nothing more is typed into it. */
+  const closeGone = (): void => {
+    if (useApp.getState().selectedNoteId === noteId) useApp.setState({ selectedNoteId: null })
   }
 
   /**

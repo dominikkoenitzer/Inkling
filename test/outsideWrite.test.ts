@@ -66,18 +66,23 @@ vi.mock('@tiptap/react', async () => {
 const { migrate } = await import('../src/main/db')
 const repos = await import('../src/main/repos')
 const tools = await import('../src/main/mcp/tools')
-// The window: its bridge answered by the real repos, its events heard by the page.
-;(globalThis as unknown as { window: unknown }).window = Object.assign(new EventTarget(), {
-  inkling: {
-    notes: {
-      get: async (id: number) => repos.getNote(id),
-      update: async (id: number, patch: Record<string, unknown>, base?: never) => repos.updateNote(id, patch, base),
-      saveWithTasks: async (...args: Parameters<typeof repos.saveNoteWithTasks>) => repos.saveNoteWithTasks(...args)
-    }
+// The window's bridge, answered by the real repos.
+const inkling = {
+  notes: {
+    get: async (id: number) => repos.getNote(id),
+    update: async (id: number, patch: Record<string, unknown>, base?: never) => repos.updateNote(id, patch, base),
+    saveWithTasks: async (...args: Parameters<typeof repos.saveNoteWithTasks>) => repos.saveNoteWithTasks(...args),
+    dropIfEmpty: async () => false
   }
-})
+}
+// A window of its own for each test, so a page left from an earlier test hears nothing.
+const freshWindow = (): void => {
+  ;(globalThis as unknown as { window: unknown }).window = Object.assign(new EventTarget(), { inkling })
+}
+freshWindow()
 ;(globalThis as unknown as { document: unknown }).document = { activeElement: null, hidden: false, documentElement: { style: {} }, addEventListener() {}, removeEventListener() {} }
 const { PageEditor } = await import('../src/renderer/src/components/notes/PageEditor')
+const { useApp } = await import('../src/renderer/src/stores/app')
 
 const editor = (): Shell => held.editor as Shell
 const text = (): string[] => {
@@ -113,6 +118,7 @@ async function open(title: string, markdown: string): Promise<{ id: number; sett
 
 beforeEach(() => {
   vi.useFakeTimers()
+  freshWindow()
   ;({ db } = openSqlite())
   migrate(db)
   tools.forgetEdits()
@@ -176,7 +182,7 @@ describe.each(['inkling:outside-write', 'focus'])('an open note written from out
 
   it('keeps the cursor and the undo when a to-do on another line is ticked', async () => {
     const note = await open('Cell biology', 'Prophase comes first\n\n- [ ] Draw the spindle')
-    const [task] = repos.openTasks()
+    const task = repos.openTasks().find((t) => t.note_id === note.id)!
     place(after('Prophase'))
     type(' lasts longest and')
     await note.settle()
@@ -194,7 +200,7 @@ describe.each(['inkling:outside-write', 'focus'])('an open note written from out
 
   it('keeps the cursor and the undo in the to-do line it ticks', async () => {
     const note = await open('Cell biology', 'Prophase comes first\n\n- [ ] Draw the spindle')
-    const [task] = repos.openTasks()
+    const task = repos.openTasks().find((t) => t.note_id === note.id)!
     place(after('Draw the'))
     type(' mitotic')
     await note.settle()
@@ -212,6 +218,18 @@ describe.each(['inkling:outside-write', 'focus'])('an open note written from out
     expect(checked).toBe(true)
     type(' green')
     expect(text()).toEqual(['Prophase comes first', 'Draw the green spindle'])
+  })
+
+  it('closes the page once a save finds the note trashed meanwhile', async () => {
+    const note = await open('Cell biology', 'Prophase comes first')
+    useApp.setState({ view: 'notes', selectedNoteId: note.id })
+    place(after('Prophase'))
+    type(' lasts longest and')
+    // Trashed while the save is still pending, when the page does not look.
+    tools.deleteNote({ id: note.id })
+    hear()
+    await note.settle()
+    expect(useApp.getState().selectedNoteId).toBe(null)
   })
 
   it('leaves the cursor and the doc alone when only the title changed', async () => {
