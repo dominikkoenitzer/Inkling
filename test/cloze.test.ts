@@ -53,3 +53,38 @@ describe('separatorIndex', () => {
     expect(separatorIndex('Term :: Definition')).toBe(5)
   })
 })
+
+describe('braces inside a cloze', () => {
+  it('keeps a formula with braces whole, in the question and in the answer', () => {
+    expect(renderCloze('{{c1::x^{2}}} is a square', 1, false)).toEqual([
+      { text: '[…]', kind: 'blank' },
+      { text: ' is a square', kind: 'plain' }
+    ])
+    expect(renderCloze('{{c1::x^{2}}} is a square', 1, true)[0]).toEqual({ text: 'x^{2}', kind: 'answer' })
+    expect(renderCloze('{{c1::\\frac{a}{b}}} is a fraction', 1, true)[0]).toEqual({ text: '\\frac{a}{b}', kind: 'answer' })
+  })
+  it('keeps code with braces whole, also with a hint and next to another cloze', () => {
+    const text = 'In C, {{c1::int main() { return 0; }::a program}} and {{c2::{}}} is empty'
+    expect(renderCloze(text, 1, false).map((p) => p.text)).toEqual(['In C, ', '[a program]', ' and {} is empty'])
+    expect(renderCloze(text, 2, true).map((p) => p.text)).toEqual(['In C, int main() { return 0; } and ', '{}', ' is empty'])
+    expect(clozeNumbers(text)).toEqual([1, 2])
+  })
+  it('ends at the first }} when the braces inside do not pair up, as before', () => {
+    expect(renderCloze('{{c1::a { b}} rest', 1, true)).toEqual([
+      { text: 'a { b', kind: 'answer' },
+      { text: ' rest', kind: 'plain' }
+    ])
+    expect(renderCloze('{{c1::a}}} rest', 1, true).map((p) => p.text)).toEqual(['a', '} rest'])
+  })
+  it('reads an unpaired brace as before, also with a later }} in the text', () => {
+    const jinja = 'Jinja: {{c1::{{}} opens a print tag, }} closes it'
+    expect(renderCloze(jinja, 1, true).map((p) => p.text)).toEqual(['Jinja: ', '{{', ' opens a print tag, }} closes it'])
+    const two = 'Tags open with {{c1::{{}} and {{c2::{%}}, and close with }} and %}'
+    expect(renderCloze(two, 2, true).map((p) => p.text)).toEqual(['Tags open with {{ and ', '{%', ', and close with }} and %}'])
+    expect(separatorIndex('{{c1::{{}} :: opens a Jinja print tag, }} closes it')).toBe(11)
+  })
+  it('takes only as many closing braces as the answer opened', () => {
+    expect(renderCloze('{{c1::d = {"k": {"v": 1}}}} done', 1, true).map((p) => p.text)).toEqual(['d = {"k": {"v": 1}}', ' done'])
+    expect(renderCloze('{{c1::x{a}}}} rest', 1, true).map((p) => p.text)).toEqual(['x{a}', '} rest'])
+  })
+})
