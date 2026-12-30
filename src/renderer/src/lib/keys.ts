@@ -53,20 +53,46 @@ export function closesSheet(
 
 const COMMAND_KEYS: Record<string, AppCommand> = { k: 'search', n: 'new-note', '1': 'today', '2': 'study', ',': 'settings' }
 
+/** Where a key sits, when its letter is not a Latin one (Russian, Greek) or the upper row writes no digit without Shift (French); never for AltGr. */
+function keyPlace(e: { key: string; code?: string; shiftKey?: boolean; getModifierState?(key: string): boolean }): string | undefined {
+  const code = e.code ?? ''
+  if ([...e.key].length !== 1 || e.getModifierState?.('AltGraph')) return undefined
+  const digit = /^Digit(\d)$/.exec(code)
+  if (digit) return e.shiftKey || /\d/.test(e.key) ? undefined : digit[1]
+  if (!/\p{L}/u.test(e.key) || /\p{Script=Latin}/u.test(e.key)) return undefined
+  return code === 'Comma' ? ',' : /^Key([A-Z])$/.exec(code)?.[1].toLowerCase()
+}
+
 /**
  * A window keydown that is one of the app's shortcuts is taken from the page and runs once. A
  * held key is taken too, or a Mac hands each repeat on to the menu, which runs it again. A key
  * the editor already took stays its own.
  */
 export function takeShortcut(
-  e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; repeat: boolean; defaultPrevented?: boolean; preventDefault(): void },
+  e: {
+    key: string
+    code?: string
+    ctrlKey: boolean
+    metaKey: boolean
+    altKey: boolean
+    shiftKey?: boolean
+    repeat: boolean
+    defaultPrevented?: boolean
+    getModifierState?(key: string): boolean
+    preventDefault(): void
+  },
   run: (command: AppCommand) => void,
   mac = isMac
 ): void {
   if (e.defaultPrevented) return
   let command: AppCommand | undefined
   if (e.key === 'F1') command = 'shortcuts'
-  else if (isCommandKey(e, mac) && !e.altKey) command = mac && e.key === '/' ? 'shortcuts' : COMMAND_KEYS[e.key.toLowerCase()]
+  else if (isCommandKey(e, mac) && !e.altKey) {
+    command = mac && e.key === '/' ? 'shortcuts' : COMMAND_KEYS[e.key.toLowerCase()]
+    // The letter first, and where the key sits only when no letter names a shortcut.
+    const place = command ? undefined : keyPlace(e)
+    if (place) command = COMMAND_KEYS[place]
+  }
   if (!command) return
   e.preventDefault()
   if (!e.repeat) run(command)
