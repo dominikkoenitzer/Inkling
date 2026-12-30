@@ -104,7 +104,7 @@ export type AssistantId = 'desktop' | 'terminal'
 export interface AssistantStatus {
   id: AssistantId
   name: string
-  /** missing: not installed. off: installed, no Inkling. on: connected. stale: starts another copy. unreadable: its file is broken. */
+  /** missing: not installed. off: installed, no Inkling. on: connected. stale: starts another copy. unreadable: its file is broken or its server list is not an object. */
   state: 'missing' | 'off' | 'on' | 'stale' | 'unreadable'
   file: string
 }

@@ -96,6 +96,18 @@ describe('connectAssistant', () => {
     expect(leftovers(home)).toEqual([])
   })
 
+  it('leaves a server list that is not an object as it is and says so', () => {
+    for (const list of ['[\n    { "name": "files", "command": "f" }\n  ]', '"none"', 'null']) {
+      const text = `{\n  "mcpServers": ${list}\n}\n`
+      write(cliFile(), text)
+      expect(states()['terminal']).toBe('unreadable')
+      expect(() => connectAssistant(places, 'terminal', launch)).toThrow(/^The assistant's server list is not in a form Inkling knows, so the file was left alone\.$/)
+      disconnectAssistant(places, 'terminal', launch)
+      expect(fs.readFileSync(cliFile(), 'utf8')).toBe(text)
+    }
+    expect(leftovers(home)).toEqual([])
+  })
+
   it('refuses an assistant that is not installed', () => {
     expect(() => connectAssistant(places, 'desktop', launch)).toThrow(/not on this computer/)
     expect(fs.existsSync(desktopFile())).toBe(false)

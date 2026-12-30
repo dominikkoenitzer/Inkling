@@ -141,6 +141,8 @@ function stateOf(t: Target, l: Launch): AssistantState {
   } catch {
     return 'unreadable'
   }
+  // A list in a shape Inkling does not know is not Inkling's to replace.
+  if (data.mcpServers !== undefined && !isObject(data.mcpServers)) return 'unreadable'
   const servers = isObject(data.mcpServers) ? data.mcpServers : {}
   const key = findKey(servers)
   if (key === null) return 'off'
@@ -152,6 +154,7 @@ export function assistantStatus(p: Places, l: Launch): AssistantStatus[] {
 }
 
 const WRITE_FAILED = "Could not write the assistant's settings file."
+const ODD_LIST = "The assistant's server list is not in a form Inkling knows, so the file was left alone."
 
 /**
  * Rewrites a JSON file through `change`. The original is copied next to it while the new
@@ -219,6 +222,7 @@ function target(p: Places, id: AssistantId): Target {
 export function connectAssistant(p: Places, id: AssistantId, l: Launch): AssistantStatus[] {
   const t = target(p, id)
   rewrite(t.file, (data) => {
+    if (data.mcpServers !== undefined && !isObject(data.mcpServers)) throw new Error(ODD_LIST)
     const servers = isObject(data.mcpServers) ? data.mcpServers : {}
     const key = findKey(servers) ?? KEY
     servers[key] = t.entry(l)
