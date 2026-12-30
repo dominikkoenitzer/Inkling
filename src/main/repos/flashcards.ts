@@ -278,12 +278,18 @@ export function syncNoteCards(
     const clean = lines.map((l) => ({ lineId: l.lineId, front: l.front.trim(), back: l.back.trim() }))
     const claim = new Map<number, number>() // line index -> line key
     const taken = new Set<number>()
+    // Lines sharing an id (Enter at a line's start, a pasted copy): the one still worded like the cards keeps them.
+    const worded = (l: { front: string }, key: number): boolean => l.front === groups.get(key)![0].front
+    const owner = new Map<number, number>() // line key -> line index
     clean.forEach((l, i) => {
-      if (l.lineId !== null && groups.has(l.lineId) && !taken.has(l.lineId)) {
-        claim.set(i, l.lineId)
-        taken.add(l.lineId)
-      }
+      if (l.lineId === null || !groups.has(l.lineId)) return
+      const was = owner.get(l.lineId)
+      if (was === undefined || (worded(l, l.lineId) && !worded(clean[was], l.lineId))) owner.set(l.lineId, i)
     })
+    for (const [key, i] of owner) {
+      claim.set(i, key)
+      taken.add(key)
+    }
     clean.forEach((l, i) => {
       if (claim.has(i)) return
       for (const [key, group] of groups) {

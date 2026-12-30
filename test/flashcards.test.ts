@@ -94,6 +94,35 @@ describe('syncNoteCards', () => {
     expect(byFront.get('B')).toBe(first.cards[1].id)
   })
 
+  it('keeps the history with the old line when a new line above it carries the same id', () => {
+    const first = sync([line('Osmosis', 'water'), line('Mitochondria', 'powerhouse')])
+    const reviewed = reviewCard(first.cards[0].id, 'good')
+    const id = first.lines[0].lineId
+    // Enter at the start of a card line leaves its id on both halves; a new card is typed into the upper one.
+    for (const lines of [
+      [line('Ribosome', 'makes proteins', id), first.lines[0], first.lines[1]],
+      [line('Osmosis copy', 'water', id), first.lines[0], first.lines[1]]
+    ]) {
+      const again = sync(lines)
+      const old = again.cards.find((c) => c.front === 'Osmosis')!
+      expect(old).toMatchObject({ id: reviewed.id, state: reviewed.state, next_review_date: reviewed.next_review_date })
+      expect(again.cards.find((c) => c.front === lines[0].front)).toMatchObject({ state: 'new' })
+      expect(again.lines.map((l) => l.lineId)).toEqual([expect.any(Number), id, first.lines[1].lineId])
+      expect(again.lines[0].lineId).not.toBe(id)
+      expect(raw.prepare(`SELECT card_id FROM review_log`).all()).toEqual([{ card_id: reviewed.id }])
+      sync([first.lines[0], first.lines[1]])
+    }
+  })
+
+  it('leaves the cards with the first of two lines sharing an id when neither keeps the question', () => {
+    const first = sync([line('The {{c1::Bern}} is the capital', '')])
+    const reviewed = reviewCard(first.cards[0].id, 'good')
+    const id = first.lines[0].lineId
+    const again = sync([line('The {{c1::Bern}} is the Swiss capital', 'since 1848', id), line('The {{c1::Paris}} is the French capital', '', id)])
+    expect(again.cards.find((c) => c.front.includes('Bern'))).toMatchObject({ id: reviewed.id, state: reviewed.state })
+    expect(again.lines[0].lineId).toBe(id)
+  })
+
   it('leaves cards added to the deck by hand alone', () => {
     const first = sync([line('Osmosis', 'water')])
     addCard(first.deckId, 'By hand', 'kept')
