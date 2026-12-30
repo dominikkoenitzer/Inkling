@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'fs'
 import { join } from 'path'
 import { nextBackupName } from '../src/main/backupNames'
+import { takeShortcut } from '../src/renderer/src/lib/keys'
 
 // Reads the documents as shipped, so a sentence that tells someone what to do is checked against the code.
 const root = join(import.meta.dirname, '..')
@@ -26,5 +27,16 @@ describe('the backup names in the documents', () => {
       expect(sentence).toBeDefined()
       expect(sentence).not.toMatch(/date/)
     }
+  })
+})
+
+describe('the Mac keys in the skill', () => {
+  it('claim nothing for Control that only Command does there', () => {
+    const ran: string[] = []
+    for (const key of ['k', 'n', '1', '2', ',']) {
+      takeShortcut({ key, ctrlKey: true, metaKey: false, altKey: false, repeat: false, preventDefault: () => undefined }, (c) => ran.push(c), true)
+    }
+    expect(ran).toEqual([])
+    expect(skill).not.toMatch(/work with either key/)
   })
 })
