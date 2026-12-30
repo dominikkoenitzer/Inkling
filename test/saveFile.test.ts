@@ -66,7 +66,8 @@ describe('saving the export over a file that is there', () => {
     expect(readdirSync(dir)).toHaveLength(1)
   })
 
-  it('still refuses a file that is read-only', async () => {
+  // root writes through the read-only bit
+  it.skipIf(process.getuid?.() === 0)('still refuses a file that is read-only', async () => {
     writeFileSync(mocks.picked, '# Older made-up notes\n', { mode: 0o444 })
     expect(await save('# Lab\n')).toMatchObject({ saved: false })
     expect(readFileSync(mocks.picked, 'utf8')).toBe('# Older made-up notes\n')
