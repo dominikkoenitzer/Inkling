@@ -5,6 +5,7 @@ import { Inky } from '@/components/Inky'
 import { Button, IconBtn, Kbd } from '@/components/ui'
 import { endsReview, ignoresShortcut, onButton, reviewKey } from '@/lib/keys'
 import { loadDueCards, reviewCard } from '@/lib/calls'
+import { countReviewed } from '@/lib/review'
 import { formatInterval, previewIntervals, type Rating } from '@shared/fsrs'
 import { renderCloze } from '@shared/cloze'
 import type { Deck, Card, ReviewGrade } from '@shared/types'
@@ -20,7 +21,7 @@ export function ReviewSession({ deck, onDone }: { deck: Deck; onDone: () => void
   const [queue, setQueue] = useState<Card[]>([])
   const [index, setIndex] = useState(0)
   const [showBack, setShowBack] = useState(false)
-  const [reviewed, setReviewed] = useState(0)
+  const [gradedIds, setGradedIds] = useState<number[]>([])
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const gradingRef = useRef(false)
@@ -53,7 +54,7 @@ export function ReviewSession({ deck, onDone }: { deck: Deck; onDone: () => void
       const updated = await reviewCard(card.id, g)
       if (!updated) return // not saved: the card stays up to be graded again
       gradedAt.current = index
-      setReviewed((r) => r + 1)
+      setGradedIds((ids) => [...ids, card.id])
       setShowBack(false)
       if (g === 'again') {
         // Struggled: FSRS puts it back inside the session, so requeue it at the end,
@@ -98,6 +99,7 @@ export function ReviewSession({ deck, onDone }: { deck: Deck; onDone: () => void
 
   const card = queue[index]
   const done = loaded && (queue.length === 0 || index >= queue.length)
+  const reviewed = countReviewed(gradedIds)
 
   // FSRS runs the same maths in the main process when the answer lands; running it here
   // too lets each button show the interval it would buy, without a round-trip per card.
