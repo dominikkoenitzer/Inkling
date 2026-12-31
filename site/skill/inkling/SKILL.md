@@ -17,7 +17,7 @@ Inkling is a desktop app for Windows, macOS and Linux. It keeps notes, to-dos an
 ## Notes
 
 - The sidebar shows New note, Today and Flashcards, then every note in one list, newest edit first, with Shortcuts and Settings at its foot. There are no folders. The arrow keys walk the note list.
-- A note has a title and a body. The title is optional. The note saves while the user types.
+- A note has a title and a body. The title is optional. The note saves while the user types. "Not saved" above the note means the last save failed: the text is kept, and Inkling tries again when the user types on, leaves the window or opens the note again.
 - Typed at the start of a line in the body, `# `, `## ` or `### ` makes a heading, `- ` a bullet list, `1. ` a numbered list, `[] ` a to-do and `> ` a quote.
 - The toolbar above the body has Bold, Italic, Heading 1, Heading 2, Bullet list, Numbered list, To-do, Flashcards and Export as Markdown.
 - Pasted plain text becomes one paragraph per line. Markdown markers in pasted text, such as `# ` or `- [ ] `, are not turned into headings or to-dos.

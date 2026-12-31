@@ -4,6 +4,16 @@ All notable changes to Inkling are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- A note that cannot be saved, for example on a full disk, no longer loses its text when you leave
+  it, delete it or close the window. Inkling keeps the text in a file next to your data and puts it
+  back at the next start.
+- Copies you put into the `backups` folder yourself stay, whatever their name.
+- When your data is suddenly much smaller than in an earlier copy, Inkling keeps all copies from
+  before and says so.
+
 ## [0.9.4] - 2026-10-29
 
 ### Added

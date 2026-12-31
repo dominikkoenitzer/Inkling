@@ -16,8 +16,11 @@ In the folder:
 
 - `inkling.db` is the whole library: notes, to-dos, decks, cards, review history and the theme.
 - `inkling.db-wal` and `inkling.db-shm` sit next to it while Inkling runs. Recent changes can be in the `-wal` file and not yet in `inkling.db`.
-- `backups/inkling-N.db` is a full copy made at every start, before anything else touches the file. The highest number is the newest. The newest five are kept.
+- `backups/inkling-N.db` is a full copy made at every start, before anything else touches the file. The newest five are kept.
 - `backups/assistant-N.db` is a full copy the MCP server makes before its first change in a session. The newest three are kept.
+- `inkling-backups.json` and `assistant-backups.json` list the copies Inkling made itself. Only those are ever removed; any other file in `backups/` stays, whatever its name.
+- When the data holds less than half the text of an earlier copy, as after a lost or emptied `inkling.db`, Inkling keeps every copy there is for good and says so once. Copies made later take turns as usual. To free the space, the user can delete old copies by hand while Inkling is closed.
+- `unsaved/` is there only after a note could not be saved, for example on a full disk. Each file holds one note as Markdown. At the next start Inkling puts the text back into its note, or into a new note with "(recovered)" in the title when that note has changed since, and removes the file.
 
 Only one copy of Inkling runs at a time; a second launch brings the open window to the front. Inkling started with `--mcp` is the exception: it opens no window, runs beside the app and keeps its scratch files in `inkling-mcp` in the system temp folder, not in the data folder.
 
@@ -42,12 +45,12 @@ A deleted note stays in `notes` with `deleted_at` set and is removed for good at
 
 ## Reading it
 
-- Read the `inkling-N.db` copy with the highest number in `backups/`, or a copy of `inkling.db` made after the user quit Inkling. Do not open the live file while Inkling runs.
+- Read the newest `inkling-N.db` in `backups/`, normally the one with the highest number, or a copy of `inkling.db` made after the user quit Inkling. Do not open the live file while Inkling runs.
 - To list a note's text, read `notes.content` as JSON and collect the text of its nodes. To get Markdown, the user can click Export as Markdown on that note instead.
 
 ## Never write to it
 
-Do not change `inkling.db`, its `-wal` or `-shm` files, or a backup, whether Inkling is open or not.
+Do not change `inkling.db`, its `-wal` or `-shm` files, the two lists, a file in `unsaved/` or a backup, whether Inkling is open or not.
 
 - Inkling reloads the open note when another program commits to the file, but an edit still waiting to be saved there is written over the outside change.
 - To-do rows, card links and the search index only follow the notes when Inkling itself makes the change, so a hand edit leaves them out of step.
