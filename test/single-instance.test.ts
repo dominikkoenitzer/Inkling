@@ -33,11 +33,11 @@ const electron = vi.hoisted(() => {
     whenReady: vi.fn(() => Promise.resolve())
   }
   const spawn = vi.fn(() => ({ on: vi.fn() }))
-  const dialog = { showErrorBox: vi.fn() }
+  const dialog = { showErrorBox: vi.fn(), showMessageBox: vi.fn(() => Promise.resolve()) }
   // The db module as the app last loaded it, so errors raised from it match its own classes.
   const realDb: Partial<typeof import('../src/main/db')> = {}
   const Menu = { buildFromTemplate: vi.fn((template: unknown) => template), setApplicationMenu: vi.fn() }
-  return { app, BrowserWindow, dialog, handlers, windows, Menu, openDb: vi.fn(), realDb, spawn }
+  return { app, BrowserWindow, dialog, handlers, windows, Menu, openDb: vi.fn(), dataShrank: vi.fn(() => false), realDb, spawn }
 })
 
 vi.mock('electron', () => ({
@@ -53,7 +53,7 @@ vi.mock('electron', () => ({
 vi.mock('electron-updater', () => ({ autoUpdater: { checkForUpdatesAndNotify: vi.fn(() => Promise.resolve(null)) } }))
 vi.mock('../src/main/db', async (importOriginal) => {
   Object.assign(electron.realDb, await importOriginal<typeof import('../src/main/db')>())
-  return { openDb: electron.openDb, getDb: vi.fn(), startFailure: electron.realDb.startFailure }
+  return { dataShrank: electron.dataShrank, openDb: electron.openDb, getDb: vi.fn(), startFailure: electron.realDb.startFailure }
 })
 vi.mock('../src/main/ipc', () => ({ registerIpc: vi.fn() }))
 vi.mock('child_process', () => ({ spawn: electron.spawn }))
@@ -164,6 +164,14 @@ describe('the menu on Windows and Linux', () => {
     await launch(true)
 
     expect(roles()).toEqual(expect.arrayContaining(['reload', 'toggleDevTools']))
+  })
+})
+
+describe('data that shrank', () => {
+  it('is told once the window is there', async () => {
+    electron.dataShrank.mockReturnValueOnce(true)
+    await launch(true)
+    expect(electron.dialog.showMessageBox).toHaveBeenCalledTimes(1)
   })
 })
 

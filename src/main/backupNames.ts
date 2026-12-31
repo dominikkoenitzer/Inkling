@@ -9,25 +9,28 @@ import { join } from 'path'
 import { startOfDay } from '@shared/day'
 
 const numbered = (prefix: string, name: string): number | null => {
-  const m = new RegExp(`^${prefix}-(\\d+)\\.db$`).exec(name)
+  const m = new RegExp(`^${prefix}-(\\d{1,15})\\.db$`).exec(name)
   return m ? Number(m[1]) : null
 }
 
-const timed = (prefix: string, name: string): boolean =>
+/** A name from an older version, which only Inkling ever gave. */
+export const isTimed = (prefix: string, name: string): boolean =>
   new RegExp(`^${prefix}-\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}(?:[-.]\\d+)?Z?\\.db$`).test(name)
 
 /** The copies in `names` made under `prefix`, oldest first. Any other file is left out. */
 export function backupsOldestFirst(names: string[], prefix: string): string[] {
-  const copies = names.filter((f) => numbered(prefix, f) !== null || timed(prefix, f))
+  const copies = names.filter((f) => numbered(prefix, f) !== null || isTimed(prefix, f))
   const old = copies.filter((f) => numbered(prefix, f) === null).sort()
   const counted = copies.filter((f) => numbered(prefix, f) !== null).sort((a, b) => numbered(prefix, a)! - numbered(prefix, b)!)
   return [...old, ...counted]
 }
 
-/** The name for the next copy: one past the highest number in `names`. */
-export function nextBackupName(names: string[], prefix: string): string {
-  const top = Math.max(0, ...names.map((f) => numbered(prefix, f) ?? 0))
-  return `${prefix}-${top + 1}.db`
+/** The name for the next copy: one past `last`, or past the highest number in `names`, and never one that is taken. */
+export function nextBackupName(names: string[], prefix: string, last: number | null = null): string {
+  const taken = new Set(names.map((f) => f.toLowerCase()))
+  let n = (last ?? Math.max(0, ...names.map((f) => numbered(prefix, f) ?? 0))) + 1
+  while (taken.has(`${prefix}-${n}.db`)) n++
+  return `${prefix}-${n}.db`
 }
 
 // Reads the paths from the environment, so no path is ever part of the command text.

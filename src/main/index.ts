@@ -3,7 +3,7 @@ import { autoUpdater } from 'electron-updater'
 import { join } from 'path'
 import fs from 'fs'
 import { pathToFileURL } from 'url'
-import { openDb, startFailure } from './db'
+import { dataShrank, openDb, startFailure } from './db'
 import { registerIpc } from './ipc'
 import * as repos from './repos'
 import { seedDemo } from './seed'
@@ -255,6 +255,15 @@ app.whenReady().then(() => {
   } else Menu.setApplicationMenu(Menu.buildFromTemplate(plainMenu(app.isPackaged)))
   createMainWindow()
   watchOutsideWrites()
+  if (dataShrank() && !(devHooks && process.env['INKLING_SCREENSHOT'])) {
+    void dialog.showMessageBox({
+      type: 'info',
+      title: 'Inkling',
+      message: 'Inkling holds much less than at an earlier start, so it keeps the copies of your data from before.',
+      detail: `They are in ${join(dataDir, 'backups')}`,
+      buttons: ['OK']
+    })
+  }
 
   // Packaged builds only, never in dev or during a headless capture.
   if (updatesItself(process.platform, app.isPackaged)) {

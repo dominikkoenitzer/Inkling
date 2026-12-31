@@ -1,12 +1,17 @@
 import Database from 'better-sqlite3'
-import { join } from 'path'
+import { basename, join } from 'path'
 import fs from 'fs'
 import { tiptapToText } from './repos/text'
 import { extractNoteTaskItems } from '@shared/noteTasks'
 import { dayStamp, storedTime } from '@shared/day'
-import { backupsOldestFirst, nextBackupName, stampDayOnly } from './backupNames'
+import { nextBackupName, stampDayOnly } from './backupNames'
+import { lastOwnNumber, pruneBackups } from './pruneBackups'
 
 let db: Database.Database | null = null
+let shrunk = false
+
+/** Whether this start found far less in the data than in an earlier copy, whose copies it then keeps. */
+export const dataShrank = (): boolean => shrunk
 
 const SCHEMA = `
 CREATE TABLE notebooks (
@@ -110,7 +115,7 @@ export function openDb(dir: string): Database.Database {
   // Back up first, so a migration that goes wrong still leaves the file as it was.
   let backedUp = true
   try {
-    backup(db, dir)
+    shrunk = backup(db, dir)
   } catch (err) {
     backedUp = false
     console.error('backup failed', err)
@@ -558,9 +563,10 @@ function compactIfMoved(d: Database.Database): void {
 /**
  * Rolling local backups: keep the last 5. SQLite writes the copy from one read snapshot, WAL
  * included, so it stays whole while the MCP server reads or writes. A copy only gets its
- * `.db` name once complete, so a failed one never counts among the five.
+ * `.db` name once complete, so a failed one never counts among the five. Returns whether the data
+ * holds far less than an earlier copy.
  */
-function backup(d: Database.Database, dir: string): void {
+function backup(d: Database.Database, dir: string): boolean {
   const backupsDir = join(dir, 'backups')
   fs.mkdirSync(backupsDir, { recursive: true })
   for (const f of fs.readdirSync(backupsDir)) {
@@ -571,7 +577,7 @@ function backup(d: Database.Database, dir: string): void {
       // an assistant's copy still being written; the next start removes it if it is left
     }
   }
-  const target = join(backupsDir, nextBackupName(fs.readdirSync(backupsDir), 'inkling'))
+  const target = join(backupsDir, nextBackupName(fs.readdirSync(backupsDir), 'inkling', lastOwnNumber(dir, 'inkling')))
   const partial = `${target}.partial`
   try {
     d.prepare('VACUUM INTO ?').run(partial)
@@ -587,17 +593,15 @@ function backup(d: Database.Database, dir: string): void {
     fs.rmSync(partial, { force: true })
     throw err
   }
-  const files = backupsOldestFirst(fs.readdirSync(backupsDir), 'inkling')
-  while (files.length > 5) {
-    const oldest = files.shift()!
-    // One copy that cannot be removed must not stop the pruning, or every start would add one.
-    try {
-      fs.unlinkSync(join(backupsDir, oldest))
-    } catch (err) {
-      console.error('removing an old backup failed', err)
-    }
+  // Housekeeping: a list that cannot be written must not make the copy count as failed.
+  let less = false
+  try {
+    less = pruneBackups(d, dir, 'inkling', 5, basename(target))
+  } catch (err) {
+    console.error('removing old backups failed', err)
   }
   // Last, as every copy, rename and removal above moves the folder's time. One child sets both
   // creation times on Windows, and the start never waits on it.
   void stampDayOnly(target, backupsDir)
+  return less
 }

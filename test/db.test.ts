@@ -915,7 +915,8 @@ describe('the startup backup', () => {
     const rename = vi.spyOn(fs, 'renameSync').mockImplementation(() => void steps.push('rename'))
     try {
       openDb(dir)
-      expect(steps).toEqual(['flush', 'rename'])
+      // The third is the list of Inkling's own copies, once the copy is in place.
+      expect(steps).toEqual(['flush', 'rename', 'rename'])
     } finally {
       flush.mockRestore()
       rename.mockRestore()
@@ -956,6 +957,7 @@ describe('the startup backup', () => {
     // What copy and paste in Explorer and Duplicate in Finder name a copy of one of them.
     const byHand = ['inkling-3 - Copy.db', 'inkling-3 copy.db']
     for (const f of [...own, ...byHand]) writeFileSync(join(dir, 'backups', f), 'earlier')
+    writeFileSync(join(dir, 'inkling-backups.json'), JSON.stringify({ made: Object.fromEntries(own.map((f) => [f, 7])), held: [] }))
     try {
       openDb(dir)
       expect(kept(dir)).toEqual([...own.slice(1), 'inkling-6.db', ...byHand].sort())
