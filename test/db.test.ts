@@ -950,6 +950,21 @@ describe('the startup backup', () => {
     }
   })
 
+  it('never removes a copy someone made by hand next to its own', () => {
+    const { dir, raw } = folder(false)
+    const own = [1, 2, 3, 4, 5].map((n) => `inkling-${n}.db`)
+    // What copy and paste in Explorer and Duplicate in Finder name a copy of one of them.
+    const byHand = ['inkling-3 - Copy.db', 'inkling-3 copy.db']
+    for (const f of [...own, ...byHand]) writeFileSync(join(dir, 'backups', f), 'earlier')
+    try {
+      openDb(dir)
+      expect(kept(dir)).toEqual([...own.slice(1), 'inkling-6.db', ...byHand].sort())
+    } finally {
+      raw.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('still makes its copy while an assistant is writing one', () => {
     const { dir, raw } = folder(false)
     const busy = 'assistant-2026-10-06T08-00-00.db.4242.partial'

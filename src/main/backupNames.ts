@@ -13,9 +13,12 @@ const numbered = (prefix: string, name: string): number | null => {
   return m ? Number(m[1]) : null
 }
 
-/** The `<prefix>-*.db` copies in `names`, oldest first. */
+const timed = (prefix: string, name: string): boolean =>
+  new RegExp(`^${prefix}-\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}(?:[-.]\\d+)?Z?\\.db$`).test(name)
+
+/** The copies in `names` made under `prefix`, oldest first. Any other file is left out. */
 export function backupsOldestFirst(names: string[], prefix: string): string[] {
-  const copies = names.filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.db'))
+  const copies = names.filter((f) => numbered(prefix, f) !== null || timed(prefix, f))
   const old = copies.filter((f) => numbered(prefix, f) === null).sort()
   const counted = copies.filter((f) => numbered(prefix, f) !== null).sort((a, b) => numbered(prefix, a)! - numbered(prefix, b)!)
   return [...old, ...counted]

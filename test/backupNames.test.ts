@@ -27,6 +27,12 @@ describe('backup names', () => {
     expect(backupsOldestFirst(names, 'inkling')).toEqual(['inkling-2.db'])
     expect(nextBackupName(names, 'inkling')).toBe('inkling-3.db')
   })
+
+  it('leaves copies made by hand out, so pruning never removes them', () => {
+    const names = ['inkling-2026-10-01T08-00-00.db', 'inkling-2.db', 'inkling-2 - Copy.db', 'inkling-2 copy.db', 'assistant-4 - Copy.db', 'assistant-4.db']
+    expect(backupsOldestFirst(names, 'inkling')).toEqual(['inkling-2026-10-01T08-00-00.db', 'inkling-2.db'])
+    expect(backupsOldestFirst(names, 'assistant')).toEqual(['assistant-4.db'])
+  })
 })
 
 describe('the day on a backup', () => {
