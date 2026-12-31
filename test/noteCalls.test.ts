@@ -83,8 +83,8 @@ describe('syncNoteCards', () => {
 describe('saveNote', () => {
   it('says the note was not saved', async () => {
     await expect(saveNote(4, Promise.reject(new Error('SQLITE_BUSY')))).resolves.toBe(false)
-    expect(toast()).toBe('Could not save the note.')
-    expect(logged).toHaveBeenCalledWith('Could not save the note.', expect.any(Error))
+    expect(toast()).toBe('Could not save the note. Its text is kept.')
+    expect(logged).toHaveBeenCalledWith('Could not save the note. Its text is kept.', expect.any(Error))
   })
 
   it('answers true for a save that landed', async () => {

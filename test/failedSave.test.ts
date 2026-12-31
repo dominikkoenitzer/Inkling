@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { openSqlite } from './sqlite'
 import { hostComponent } from './hookHost'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { tiptapDocToMarkdown } from '../src/shared/markdown'
 
 let db: Database.Database
 
@@ -9,6 +13,11 @@ type Json = { type?: string; text?: string; content?: Json[]; attrs?: Record<str
 type Fake = { doc: Json; type(from: string, to: string): void }
 const held = vi.hoisted(() => ({ editor: null as unknown }))
 
+const main = vi.hoisted(() => ({ dir: '', handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>() }))
+vi.mock('electron', () => ({
+  app: { getPath: () => main.dir },
+  ipcMain: { handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => void main.handlers.set(channel, fn) }
+}))
 vi.mock('better-sqlite3', () => ({ default: class {} }))
 vi.mock('../src/main/db', async (orig) => ({ ...(await orig<object>()), getDb: () => db }))
 // The editor stands in as its JSON doc alone: this file is about when the page saves, not how ProseMirror edits.
@@ -74,13 +83,19 @@ vi.mock('../src/renderer/src/lib/mergeDoc', async (orig) => ({
 const { migrate } = await import('../src/main/db')
 const repos = await import('../src/main/repos')
 const tools = await import('../src/main/mcp/tools')
-// The window's bridge, answered by the real repos; a test makes one save fail.
+const unsaved = await import('../src/main/unsaved')
+const { registerIpc } = await import('../src/main/ipc')
+registerIpc()
+const call = (channel: string, ...args: unknown[]): never => main.handlers.get(channel)!({}, ...args) as never
+// The window's bridge, answered by the real handlers; a test makes one save fail, or the database refuse them all.
 const inkling = {
   notes: {
     get: vi.fn(async (id: number) => repos.getNote(id)),
-    update: vi.fn(async (id: number, patch: Record<string, unknown>, base?: never) => repos.updateNote(id, patch, base)),
-    saveWithTasks: vi.fn(async (...args: Parameters<typeof repos.saveNoteWithTasks>) => repos.saveNoteWithTasks(...args)),
-    dropIfEmpty: async () => false
+    update: vi.fn(async (...args: unknown[]) => call('notes.update', ...args)),
+    saveWithTasks: vi.fn(async (...args: unknown[]) => call('notes.saveWithTasks', ...args)),
+    remove: async (id: number) => call('notes.remove', id),
+    restore: async (id: number) => repos.restoreNote(id),
+    dropIfEmpty: async (id: number) => repos.dropIfEmpty(id)
   }
 }
 const freshWindow = (): void => {
@@ -89,14 +104,24 @@ const freshWindow = (): void => {
 freshWindow()
 ;(globalThis as unknown as { document: unknown }).document = { activeElement: null, hidden: false, documentElement: { style: {} }, addEventListener() {}, removeEventListener() {} }
 const { PageEditor } = await import('../src/renderer/src/components/notes/PageEditor')
-const { useApp } = await import('../src/renderer/src/stores/app')
+const { deleteNote, setUnsavedEdit, settleNote, useApp } = await import('../src/renderer/src/stores/app')
+
+/** From here on the database itself refuses every change to a note, as a full disk does. */
+const refuse = (): void => void db.exec(`CREATE TEMP TRIGGER full BEFORE UPDATE OF content ON notes BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`)
+const allow = (): void => void db.exec('DROP TRIGGER full')
+const files = (): string[] => (existsSync(join(main.dir, 'unsaved')) ? readdirSync(join(main.dir, 'unsaved')).sort() : [])
+const all = (): string[] => repos.listNotes().map((n) => `${n.title}: ${tiptapDocToMarkdown(JSON.parse(n.content)).trim()}`)
 
 const editor = (): Fake => held.editor as Fake
 const shown = (): string => JSON.stringify(editor().doc)
 const stored = (id: number): string => repos.getNote(id)!.content
 
 async function open(title: string, markdown: string): Promise<{ id: number; settle(): Promise<void> }> {
-  const { id } = tools.createNote({ title, markdown })
+  return show(tools.createNote({ title, markdown }).id)
+}
+
+/** Opens a note's page, as choosing it in the list does. */
+async function show(id: number): Promise<{ id: number; settle(): Promise<void> }> {
   const view = hostComponent(PageEditor as (p: { noteId: number }) => unknown, { noteId: id })
   const settle = async (): Promise<void> => {
     view.render()
@@ -111,6 +136,7 @@ async function open(title: string, markdown: string): Promise<{ id: number; sett
 beforeEach(() => {
   vi.useFakeTimers()
   freshWindow()
+  main.dir = mkdtempSync(join(tmpdir(), 'inkling-unsaved-'))
   ;({ db } = openSqlite())
   migrate(db)
   tools.forgetEdits()
@@ -119,6 +145,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  for (const edit of unsaved.settleRefused(main.dir)) unsaved.release(edit.id)
+  for (const { id } of db.prepare('SELECT id FROM notes').all() as Array<{ id: number }>) setUnsavedEdit(id, null)
+  rmSync(main.dir, { recursive: true, force: true })
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
@@ -129,7 +158,7 @@ describe('an edit whose save was refused', () => {
     inkling.notes.update.mockRejectedValueOnce(new Error('SQLITE_BUSY: database is locked'))
     editor().type('Buffer at pH 7', 'Buffer at pH 7.4')
     await note.settle()
-    expect(useApp.getState().toast?.message).toBe('Could not save the note.')
+    expect(useApp.getState().toast?.message).toBe('Could not save the note. Its text is kept.')
     expect(stored(note.id)).not.toContain('pH 7.4')
 
     tools.appendToNote({ id: note.id, markdown: 'Stir for an hour' })
@@ -169,5 +198,154 @@ describe('an edit whose save was refused', () => {
     window.dispatchEvent(new Event('blur'))
     await note.settle()
     expect(inkling.notes.update.mock.calls.length).toBe(calls)
+  })
+})
+
+describe('while the database keeps refusing', () => {
+  const typed = async (): Promise<{ id: number; settle(): Promise<void> }> => {
+    const note = await open('Lab notes', 'Buffer at pH 7\n\n- [ ] Order gloves')
+    refuse()
+    editor().type('Buffer at pH 7', 'Buffer at pH 7.4 -- not 7')
+    await note.settle()
+    return note
+  }
+
+  it('keeps the text in a file anyone can read, and puts it into the note at the next start', async () => {
+    const note = await typed()
+    window.dispatchEvent(new Event('beforeunload'))
+    await note.settle()
+    expect(unsaved.settleRefused(main.dir)).toMatchObject([{ id: note.id, title: 'Lab notes', kept: true }])
+    unsaved.release(note.id)
+    expect(files()).toEqual([`note-${note.id}.md`])
+    expect(readFileSync(join(main.dir, 'unsaved', files()[0]), 'utf8')).toMatch(/^# Lab notes\n\nBuffer at pH 7\.4 -- not 7\n/)
+
+    // Still refused at one start: the file waits for the next.
+    unsaved.restoreKept(main.dir)
+    expect(files()).toHaveLength(1)
+    allow()
+    unsaved.restoreKept(main.dir)
+    expect(all()).toEqual(['Lab notes: Buffer at pH 7.4 -- not 7\n\n- [ ] Order gloves'])
+    expect(files()).toEqual([])
+    expect(repos.openTasks().map((t) => t.title)).toEqual(['Order gloves'])
+  })
+
+  it('goes in without a word when the last try at closing works', async () => {
+    const note = await typed()
+    allow()
+    expect(unsaved.settleRefused(main.dir)).toEqual([])
+    expect(stored(note.id)).toContain('pH 7.4')
+    expect(files()).toEqual([])
+  })
+
+  it('says so when the disk takes no file either', async () => {
+    writeFileSync(join(main.dir, 'unsaved'), 'in the way')
+    const note = await typed()
+    expect(unsaved.settleRefused(main.dir)).toMatchObject([{ id: note.id, kept: false }])
+    const copy = join(main.dir, 'elsewhere.md')
+    expect(unsaved.saveCopy(copy, unsaved.settleRefused(main.dir)[0])).toBe(true)
+    expect(readFileSync(copy, 'utf8')).toContain('pH 7.4')
+  })
+
+  it('shows the text again when the note is opened again, and saves it once that works', async () => {
+    const other = tools.createNote({ title: 'Shopping', markdown: 'Milk' }).id
+    const note = await typed()
+    await settleNote(note.id)
+    await show(other)
+    expect(shown()).toContain('Milk')
+
+    const again = await show(note.id)
+    expect(shown()).toContain('pH 7.4')
+    allow()
+    editor().type('Buffer at pH 7.4 -- not 7', 'Buffer at pH 7.4 -- not 7, twice')
+    await again.settle()
+    expect(all().sort()).toEqual(['Lab notes: Buffer at pH 7.4 -- not 7, twice\n\n- [ ] Order gloves', 'Shopping: Milk'])
+    expect(files()).toEqual([])
+    expect(unsaved.settleRefused(main.dir)).toEqual([])
+  })
+
+  it('merges with what an assistant wrote while the page was left', async () => {
+    const note = await typed()
+    await settleNote(note.id)
+    allow()
+    tools.appendToNote({ id: note.id, markdown: 'Stir for an hour' })
+    const again = await show(note.id)
+    await again.settle()
+    expect(stored(note.id)).toContain('pH 7.4')
+    expect(stored(note.id)).toContain('Stir for an hour')
+    expect(files()).toEqual([])
+  })
+
+  it('never replaces a note changed meanwhile: the text comes back as a note of its own', async () => {
+    const note = await typed()
+    unsaved.release(note.id)
+    allow()
+    tools.appendToNote({ id: note.id, markdown: 'Stir for an hour' })
+    unsaved.restoreKept(main.dir)
+    expect(all().sort()).toEqual([
+      'Lab notes (recovered): Buffer at pH 7.4 -- not 7\n\n- [ ] Order gloves',
+      'Lab notes: Buffer at pH 7\n\n- [ ] Order gloves\n\nStir for an hour'
+    ])
+    // Two notes, two to-dos: neither line points at the other's.
+    expect(new Set(repos.openTasks().map((t) => t.id)).size).toBe(2)
+    expect(files()).toEqual([])
+    unsaved.restoreKept(main.dir)
+    expect(all()).toHaveLength(2)
+  })
+
+  it('does not take a new note for an empty one', async () => {
+    const id = repos.createNote({ notebook_id: repos.homeNotebookId() }).id
+    useApp.setState({ view: 'notes', selectedNoteId: id })
+    const note = await show(id)
+    refuse()
+    editor().doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] }
+    editor().type('x', 'First words')
+    await note.settle()
+    useApp.setState({ selectedNoteId: null })
+    await note.settle()
+    allow()
+    expect(repos.getNote(id)).not.toBeNull()
+    await (await show(id)).settle()
+    expect(stored(id)).toContain('First words')
+  })
+
+  it('goes to the trash with the note, so Undo brings it back', async () => {
+    const note = await typed()
+    allow()
+    inkling.notes.update.mockRejectedValueOnce(new Error('SQLITE_BUSY: database is locked'))
+    await deleteNote(note.id, 'Lab notes')
+    await note.settle()
+    expect(repos.getNote(note.id)!.deleted_at).not.toBeNull()
+    expect(all()).toEqual([])
+    useApp.getState().toast!.onAction!()
+    await note.settle()
+    expect(stored(note.id)).toContain('pH 7.4')
+    expect(files()).toEqual([])
+  })
+
+  it('becomes a new note when the note was deleted elsewhere', async () => {
+    const note = await typed()
+    allow()
+    repos.removeNote(note.id)
+    window.dispatchEvent(new Event('blur'))
+    await note.settle()
+    expect(all()).toEqual(['Lab notes (recovered): Buffer at pH 7.4 -- not 7\n\n- [ ] Order gloves'])
+    expect(useApp.getState().toast?.message).toBe('This note was deleted elsewhere. Your text is in a new note.')
+    expect(files()).toEqual([])
+  })
+
+  it('leaves files alone that are not its own, and never writes over one', async () => {
+    const note = await typed()
+    unsaved.release(note.id)
+    editor().type('Buffer at pH 7.4 -- not 7', 'Buffer at pH 7.4 -- not 8')
+    await note.settle()
+    unsaved.release(note.id)
+    expect(files()).toEqual([`note-${note.id}-2.md`, `note-${note.id}.md`])
+    writeFileSync(join(main.dir, 'unsaved', 'mine.md'), 'mine')
+    writeFileSync(join(main.dir, 'unsaved', 'note-9.md'), '# cut off')
+    allow()
+    unsaved.restoreKept(main.dir)
+    expect(files()).toEqual(['mine.md', 'note-9.md'])
+    expect(all().join()).toContain('not 7')
+    expect(all().join()).toContain('not 8')
   })
 })

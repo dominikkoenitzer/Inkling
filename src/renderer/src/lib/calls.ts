@@ -59,7 +59,7 @@ export function syncNoteCards(
 
 /** False when the note was not saved. A delete or a leave still waits for the save either way. */
 export function saveNote(noteId: number, save: Promise<void>): Promise<boolean> {
-  return orSay(trackSave(noteId, save).then(() => true), 'Could not save the note.').then((saved) => saved === true)
+  return orSay(trackSave(noteId, save).then(() => true), 'Could not save the note. Its text is kept.').then((saved) => saved === true)
 }
 
 /** How the save dialog ended, or undefined when the call itself failed. */

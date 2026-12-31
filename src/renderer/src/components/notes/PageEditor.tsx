@@ -7,7 +7,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extensions'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Bold, Italic, Heading1, Heading2, List, ListOrdered, ListChecks, Layers, FileDown, Trash2 } from 'lucide-react'
-import { useApp, bumpData, registerFlush, deleteNote } from '@/stores/app'
+import { useApp, bumpData, registerFlush, deleteNote, isDeleting, setUnsavedEdit, unsavedEdit } from '@/stores/app'
 import { extractNoteTaskItems, extractNoteCardLines, flashcardsStep, oneLine, safeParse } from '@/lib/parse'
 import { loadDecks, loadNote, peekNote, saveFile, saveNote, syncNoteCards } from '@/lib/calls'
 import { tiptapDocToMarkdown } from '@shared/markdown'
@@ -86,6 +86,7 @@ function itemsEqual(a: NoteTaskItem[], b: NoteTaskItem[]): boolean {
 export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
   const [title, setTitle] = useState('')
   const [savedAt, setSavedAt] = useState<Date | null>(null)
+  const [refused, setRefused] = useState(false)
   // Messages go to the app's toast, so the note never moves under them.
   const say = (message: string, durationMs: number): void => useApp.getState().showToast({ message, durationMs })
 
@@ -203,6 +204,12 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
 
   /** Closes the page once a save finds the note trashed elsewhere, as the check on focus does, so nothing more is typed into it. */
   const closeGone = (): void => {
+    if (unsavedRef.current && !isDeleting(noteId)) {
+      // Its text was refused before, so the main process made it a note of its own.
+      bumpData('notes')
+      bumpData('tasks')
+      say('This note was deleted elsewhere. Your text is in a new note.', 6000)
+    }
     if (useApp.getState().selectedNoteId === noteId) useApp.setState({ selectedNoteId: null })
   }
 
@@ -247,7 +254,15 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
   const doSave = (): Promise<boolean> =>
     saveNote(noteId, save()).then((saved) => {
       unsavedRef.current = !saved
+      setRefused(!saved)
       if (!saved) setSavedAt(null)
+      const base = contentRef.current
+      setUnsavedEdit(
+        noteId,
+        saved || base === null
+          ? null
+          : { title: titleRef.current || null, content: JSON.stringify(readDoc()), base: { title: baseTitleRef.current, content: base } }
+      )
       return saved
     })
 
@@ -283,6 +298,18 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
       if (note === undefined || !alive || editor.isDestroyed) return
       if (!note || note.deleted_at) {
         useApp.setState({ selectedNoteId: null })
+        return
+      }
+      const left = unsavedEdit(noteId)
+      if (left) {
+        // Refused before this page was left: shown again, and saved from where that edit started.
+        showNote({ ...note, title: left.title, content: left.content })
+        contentRef.current = left.base.content
+        baseTitleRef.current = left.base.title
+        lastItemsRef.current = extractNoteTaskItems(safeParse(left.base.content) as Record<string, unknown>)
+        unsavedRef.current = true
+        setRefused(true)
+        scheduleSave()
         return
       }
       showNote(note)
@@ -390,7 +417,7 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
           onFlashcards={() => void makeFlashcards()}
           onExportMd={() => void exportMarkdown()}
           onDelete={() => void deleteNote(noteId, titleRef.current)}
-          savedAt={savedAt}
+          state={refused ? 'Not saved' : savedAt ? 'Saved' : ''}
         />
       )}
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -474,13 +501,14 @@ function Toolbar({
   onFlashcards,
   onExportMd,
   onDelete,
-  savedAt
+  state
 }: {
   editor: Editor
   onFlashcards: () => void
   onExportMd: () => void
   onDelete: () => void
-  savedAt: Date | null
+  /** Whether the note's last save went in; nothing before the first. */
+  state: string
 }): React.JSX.Element {
   // subscribe to selection/transaction changes so active states repaint
   const [, setTick] = useState(0)
@@ -537,7 +565,7 @@ function Toolbar({
       <IconBtn title="Export as Markdown" onClick={onExportMd}>
         <FileDown size={16} />
       </IconBtn>
-      <span className="ml-auto pr-2 text-xs text-faint">{savedAt ? 'Saved' : ''}</span>
+      <span className="ml-auto pr-2 text-xs text-faint">{state}</span>
       <IconBtn title="Delete note" onClick={onDelete} className="hover:!text-danger">
         <Trash2 size={16} />
       </IconBtn>

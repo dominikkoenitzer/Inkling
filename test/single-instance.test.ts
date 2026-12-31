@@ -33,7 +33,7 @@ const electron = vi.hoisted(() => {
     whenReady: vi.fn(() => Promise.resolve())
   }
   const spawn = vi.fn(() => ({ on: vi.fn() }))
-  const dialog = { showErrorBox: vi.fn(), showMessageBox: vi.fn(() => Promise.resolve()) }
+  const dialog = { showErrorBox: vi.fn(), showMessageBox: vi.fn(() => Promise.resolve()), showMessageBoxSync: vi.fn(), showSaveDialogSync: vi.fn() }
   // The db module as the app last loaded it, so errors raised from it match its own classes.
   const realDb: Partial<typeof import('../src/main/db')> = {}
   const Menu = { buildFromTemplate: vi.fn((template: unknown) => template), setApplicationMenu: vi.fn() }
@@ -58,6 +58,9 @@ vi.mock('../src/main/db', async (importOriginal) => {
 vi.mock('../src/main/ipc', () => ({ registerIpc: vi.fn() }))
 vi.mock('child_process', () => ({ spawn: electron.spawn }))
 vi.mock('../src/main/repos', () => ({ purgeExpiredNotes: vi.fn(), adoptLooseTasks: vi.fn(), dropBlankTasks: vi.fn(), dropEmptyNotes: vi.fn(), bootstrapFirstRun: vi.fn(), getSetting: vi.fn(() => null) }))
+
+const unsaved = vi.hoisted(() => ({ settleRefused: vi.fn((): unknown[] => []), release: vi.fn(), saveCopy: vi.fn(() => true), restoreKept: vi.fn() }))
+vi.mock('../src/main/unsaved', async (orig) => ({ ...(await orig<object>()), ...unsaved }))
 
 type FakeWindow = InstanceType<typeof electron.BrowserWindow>
 
@@ -164,6 +167,46 @@ describe('the menu on Windows and Linux', () => {
     await launch(true)
 
     expect(roles()).toEqual(expect.arrayContaining(['reload', 'toggleDevTools']))
+  })
+})
+
+describe('closing the window with a note the database refused', () => {
+  const note = { id: 7, title: 'Lab notes', content: '{}' }
+  const close = (): void => {
+    const window = electron.windows[0] as FakeWindow
+    ;(window.on.mock.calls as unknown as Array<[string, () => void]>).find(([event]) => event === 'closed')![1]()
+  }
+
+  it('says nothing when everything went in', async () => {
+    await launch(true)
+    close()
+    electron.handlers.get('will-quit')?.()
+    expect(electron.dialog.showMessageBoxSync).not.toHaveBeenCalled()
+  })
+
+  it('says in one sentence that the text is kept', async () => {
+    await launch(true)
+    unsaved.settleRefused.mockReturnValueOnce([{ ...note, kept: true }])
+    close()
+    expect(electron.dialog.showMessageBoxSync).toHaveBeenCalledTimes(1)
+    expect(electron.dialog.showMessageBoxSync).toHaveBeenCalledWith(
+      expect.objectContaining({ message: '“Lab notes” could not be saved, so Inkling keeps its text and puts it back at the next start.' })
+    )
+    expect(unsaved.release).toHaveBeenCalledWith(7)
+  })
+
+  it('asks until the text is somewhere when no file can be written either', async () => {
+    await launch(true)
+    const lost = [{ ...note, kept: false }]
+    // Try again, a save dialog closed without a place, a place that takes it, then nothing is left.
+    unsaved.settleRefused.mockReturnValueOnce(lost).mockReturnValueOnce(lost).mockReturnValueOnce(lost)
+    electron.dialog.showMessageBoxSync.mockReturnValueOnce(0).mockReturnValueOnce(1).mockReturnValueOnce(1)
+    electron.dialog.showSaveDialogSync.mockReturnValueOnce(undefined).mockReturnValueOnce('/media/stick/note.md')
+    close()
+    expect(electron.dialog.showMessageBoxSync).toHaveBeenCalledTimes(3)
+    expect(electron.dialog.showMessageBoxSync).toHaveBeenCalledWith(expect.objectContaining({ defaultId: 0, cancelId: 0 }))
+    expect(unsaved.saveCopy).toHaveBeenCalledExactlyOnceWith('/media/stick/note.md', lost[0])
+    expect(unsaved.release).toHaveBeenCalledExactlyOnceWith(7)
   })
 })
 

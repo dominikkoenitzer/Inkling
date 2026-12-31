@@ -282,6 +282,20 @@ export function trackSave<T>(noteId: number, save: Promise<T>): Promise<T> {
   return save
 }
 
+/** A note's text the database refused, with the title and content it started from. */
+export interface UnsavedEdit {
+  title: string | null
+  content: string
+  base: { title: string | null; content: string }
+}
+// Kept here once the page is left, so opening the note again shows it.
+const unsavedEdits = new Map<number, UnsavedEdit>()
+export const unsavedEdit = (noteId: number): UnsavedEdit | undefined => unsavedEdits.get(noteId)
+export function setUnsavedEdit(noteId: number, edit: UnsavedEdit | null): void {
+  if (edit) unsavedEdits.set(noteId, edit)
+  else unsavedEdits.delete(noteId)
+}
+
 /** The open editor's way to start its pending save now. Returns the unregister call. */
 export function registerFlush(noteId: number, flush: () => void): () => void {
   flushers.set(noteId, flush)
@@ -314,6 +328,7 @@ export const bumpData = (domain: string): void => useData.getState().bump(domain
 let undoable: number[] = []
 // Notes on their way to the trash, which the empty-note cleanup leaves to the delete.
 const deleting = new Set<number>()
+export const isDeleting = (noteId: number): boolean => deleting.has(noteId)
 
 // A note left completely empty goes once the user moves on and its last edit has landed.
 const showing = (s: AppState): number | null => (s.view === 'notes' ? s.selectedNoteId : null)
@@ -321,7 +336,8 @@ useApp.subscribe((state, prev) => {
   const left = showing(prev)
   if (left === null || left === showing(state) || deleting.has(left)) return
   void settleNote(left).then(async () => {
-    if (showing(useApp.getState()) === left || deleting.has(left)) return
+    // Empty in the database only, while its text waits to be saved: it stays.
+    if (showing(useApp.getState()) === left || deleting.has(left) || unsavedEdits.has(left)) return
     if (!(await api.notes.dropIfEmpty(left))) return
     forgetPlace(left)
     bumpData('notes')
@@ -348,6 +364,8 @@ export async function deleteNote(noteId: number, title: string | null): Promise<
   } finally {
     deleting.delete(noteId)
   }
+  // The main process put it into the note on its way to the trash, or keeps it.
+  unsavedEdits.delete(noteId)
   bumpData('notes')
   bumpData('tasks')
   bumpData('decks') // the note's deck is hidden with it

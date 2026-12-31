@@ -7,6 +7,7 @@ import { dataShrank, openDb, startFailure } from './db'
 import { registerIpc } from './ipc'
 import * as repos from './repos'
 import { seedDemo } from './seed'
+import { keptMessage, release, restoreKept, saveCopy, settleRefused } from './unsaved'
 import { startMcpHost } from './mcp/host'
 import { watchOutsideWrites } from './watch'
 import { macMenu, plainMenu } from './menu'
@@ -178,12 +179,46 @@ function createMainWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null
+    settleUnsaved()
   })
+}
+
+/** With the window gone: notes that still cannot be saved are kept in their files, and the person is told once. */
+function settleUnsaved(): void {
+  const dir = app.getPath('userData')
+  const left = settleRefused(dir)
+  const lost = left.find((edit) => !edit.kept)
+  if (lost) {
+    // The disk takes no file either, so the text exists only here: nothing closes without an answer.
+    const title = lost.title?.trim() || 'Untitled'
+    const answer = dialog.showMessageBoxSync({
+      type: 'warning',
+      title: 'Inkling',
+      message: `“${title}” could not be saved.`,
+      detail: 'There may be no space left on the disk.',
+      buttons: ['Try Again', 'Save Elsewhere…', 'Close Without Saving'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true
+    })
+    if (answer === 1) {
+      const file = dialog.showSaveDialogSync({ defaultPath: 'note.md', filters: [{ name: 'Markdown', extensions: ['md'] }] })
+      if (file && saveCopy(file, lost)) release(lost.id)
+    } else if (answer === 2) release(lost.id)
+    return settleUnsaved()
+  }
+  if (left.length === 0) return
+  for (const edit of left) release(edit.id)
+  dialog.showMessageBoxSync({ type: 'warning', title: 'Inkling', message: keptMessage(left.map((edit) => edit.title)), buttons: ['OK'] })
 }
 
 let quitting = false
 app.on('before-quit', () => {
   quitting = true
+})
+// A last save can still arrive while the window goes.
+app.on('will-quit', () => {
+  if (isPrimary) settleUnsaved()
 })
 
 /** Brings the window to the front: restored when minimised, shown again after a close on a Mac. */
@@ -208,6 +243,12 @@ app.whenReady().then(() => {
     console.error('opening the database failed', join(dataDir, 'inkling.db'), err)
     dialog.showErrorBox('Inkling could not start', startFailure(err))
     return app.quit()
+  }
+  // First of all, before an empty note is taken for one nobody wrote in.
+  try {
+    restoreKept(dataDir)
+  } catch (err) {
+    console.error('putting unsaved notes back failed', err)
   }
   // Clear anything that has sat in the trash past the retention window.
   try {

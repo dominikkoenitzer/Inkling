@@ -2,10 +2,11 @@ import { app, clipboard, ipcMain, BrowserWindow, dialog, nativeTheme } from 'ele
 import { dirname, join } from 'path'
 import fs from 'fs'
 import * as repos from './repos'
+import { removeWithEdit, saveOrKeep } from './unsaved'
 import { assistantStatus, connectAssistant, disconnectAssistant, placesFor, setupJson, type AssistantId, type Launch } from './assistants'
 import { CHROME, TITLEBAR_HEIGHT, themeOf } from './window'
 import { RATINGS } from '@shared/fsrs'
-import type { ReviewGrade } from '@shared/types'
+import type { Note, NoteBase, NoteTaskItem, ReviewGrade } from '@shared/types'
 
 /** The only setting the renderer writes and the values it may take; the rest are read-only from there. */
 const WRITABLE_SETTINGS = new Map([['theme', new Set(['light', 'dark'])]])
@@ -44,11 +45,30 @@ export function registerIpc(): void {
   handle('notes.list', repos.listNotes)
   handle('notes.get', repos.getNote)
   handle('notes.create', repos.createNote)
-  handle('notes.update', repos.updateNote)
-  handle('notes.remove', repos.removeNote)
+  // A save the database refuses is kept beside it, so the text outlives the window.
+  handle('notes.update', (id: number, patch: Partial<Pick<Note, 'title' | 'content' | 'notebook_id'>>, base?: NoteBase) => {
+    const { content, title = null } = patch
+    if (content === undefined) return repos.updateNote(id, patch, base)
+    return saveOrKeep(
+      app.getPath('userData'),
+      { id, title, content, base },
+      () => repos.updateNote(id, patch, base),
+      (note) => note.content === content && note.title === title
+    )
+  })
+  handle('notes.remove', removeWithEdit)
   handle('notes.restore', repos.restoreNote)
   handle('notes.dropIfEmpty', repos.dropIfEmpty)
-  handle('notes.saveWithTasks', repos.saveNoteWithTasks)
+  handle(
+    'notes.saveWithTasks',
+    (id: number, notebookId: number, patch: { title: string | null; content: string }, items: NoteTaskItem[], base?: NoteBase) =>
+      saveOrKeep(
+        app.getPath('userData'),
+        { id, title: patch.title, content: patch.content, base },
+        () => repos.saveNoteWithTasks(id, notebookId, patch, items, base),
+        (saved) => saved.ids !== null
+      )
+  )
   handle('notes.syncCards', repos.syncNoteCards)
 
   handle('tasks.open', repos.openTasks)
