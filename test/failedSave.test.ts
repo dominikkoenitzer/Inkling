@@ -93,6 +93,7 @@ const inkling = {
     get: vi.fn(async (id: number) => repos.getNote(id)),
     update: vi.fn(async (...args: unknown[]) => call('notes.update', ...args)),
     saveWithTasks: vi.fn(async (...args: unknown[]) => call('notes.saveWithTasks', ...args)),
+    saveLast: async (...args: unknown[]) => call('notes.saveLast', ...args),
     remove: async (id: number) => call('notes.remove', id),
     restore: async (id: number) => repos.restoreNote(id),
     dropIfEmpty: async (id: number) => repos.dropIfEmpty(id)
@@ -347,5 +348,79 @@ describe('while the database keeps refusing', () => {
     expect(files()).toEqual(['mine.md', 'note-9.md'])
     expect(all().join()).toContain('not 7')
     expect(all().join()).toContain('not 8')
+  })
+})
+
+describe('deleting a note whose text is refused again', () => {
+  it('leaves the note there, with its text on the page', async () => {
+    const { id, settle } = await open('Lab notes', 'Buffer at pH 7')
+    refuse()
+    editor().type('Buffer at pH 7', 'Buffer at pH 7.4')
+    await settle()
+    useApp.setState({ view: 'notes', selectedNoteId: id })
+    await deleteNote(id, 'Lab notes')
+    expect(repos.getNote(id)!.deleted_at).toBeNull()
+    expect(useApp.getState().toast?.message).toBe('Could not delete the note.')
+    expect(useApp.getState().selectedNoteId).toBe(id)
+    await show(id)
+    expect(shown()).toContain('pH 7.4')
+    expect(files()).toHaveLength(1)
+    useApp.setState({ selectedNoteId: null })
+  })
+})
+
+describe('closing while a save is still under way', () => {
+  /** Types twice and closes: the first save is with the main process, its answer never reaches the page. */
+  async function closeMidSave(markdown: string, first: [string, string], second: [string, string]): Promise<number> {
+    const { id, settle } = await open('Lab notes', markdown)
+    const unanswered = (channel: string) => async (...args: unknown[]): Promise<never> => {
+      try {
+        call(channel, ...args)
+      } catch {
+        // the page does not hear of this either
+      }
+      return new Promise<never>(() => undefined)
+    }
+    inkling.notes.update.mockImplementationOnce(unanswered('notes.update'))
+    inkling.notes.saveWithTasks.mockImplementationOnce(unanswered('notes.saveWithTasks'))
+    editor().type(...first)
+    window.dispatchEvent(new Event('blur'))
+    await settle()
+    editor().type(...second)
+    window.dispatchEvent(new Event('beforeunload'))
+    return id
+  }
+  afterEach(() => {
+    inkling.notes.update.mockReset().mockImplementation(async (...args: unknown[]) => call('notes.update', ...args))
+    inkling.notes.saveWithTasks.mockReset().mockImplementation(async (...args: unknown[]) => call('notes.saveWithTasks', ...args))
+  })
+
+  it('saves the last letters without waiting for it', async () => {
+    const id = await closeMidSave('Buffer', ['Buffer', 'Buffer at pH'], ['Buffer at pH', 'Buffer at pH 7.4'])
+    expect(stored(id)).toContain('Buffer at pH 7.4')
+    expect(all()).toHaveLength(1)
+  })
+
+  it('and when the first one gave a to-do its row', async () => {
+    const id = await closeMidSave('Buffer\n\n- [ ] Order', ['Order', 'Order gloves'], ['Order gloves', 'Order gloves, size M'])
+    expect(stored(id)).toContain('Order gloves, size M')
+    expect(all()).toHaveLength(1)
+    expect(repos.openTasks().map((t) => t.title)).toEqual(['Order gloves, size M'])
+  })
+
+  it('keeps them when both are refused', async () => {
+    const { id, settle } = await open('Lab notes', 'Buffer')
+    refuse()
+    editor().type('Buffer', 'Buffer at pH')
+    await settle()
+    inkling.notes.update.mockImplementationOnce(() => new Promise<never>(() => undefined))
+    window.dispatchEvent(new Event('blur'))
+    await settle()
+    editor().type('Buffer at pH', 'Buffer at pH 7.4')
+    window.dispatchEvent(new Event('beforeunload'))
+    expect(readFileSync(join(main.dir, 'unsaved', `note-${id}.md`), 'utf8')).toContain('Buffer at pH 7.4')
+    allow()
+    expect(unsaved.settleRefused(main.dir)).toEqual([])
+    expect(stored(id)).toContain('Buffer at pH 7.4')
   })
 })

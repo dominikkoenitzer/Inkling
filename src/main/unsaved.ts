@@ -117,18 +117,29 @@ function withoutIds(node: Json): Json {
   return copy
 }
 
+type Text = Pick<Edit, 'title' | 'content'>
+
+/** The same title and text, whatever ids the rows of its to-dos and cards have. */
+function sameText(a: Text, b: Text): boolean {
+  if (a.title !== b.title) return false
+  if (a.content === b.content) return true
+  const plain = (content: string): string => JSON.stringify(withoutIds(JSON.parse(content) as Json))
+  return plain(a.content) === plain(b.content)
+}
+
 /**
- * Saves a refused edit: into its note while that still holds what the edit started from, otherwise
- * as a note of its own, so it never replaces a change made meanwhile. Throws when it is refused again.
+ * Saves an edit: into its note while that still holds what the edit started from, or `sent`, the
+ * page's save just before it. Otherwise as a note of its own, so it never replaces a change made
+ * meanwhile. Throws when it is refused.
  */
-function putBack(edit: Edit): void {
+function putBack(edit: Edit, sent?: Text): void {
   const doc = JSON.parse(edit.content) as Json
   getDb()
     .transaction(() => {
       const note = repos.getNote(edit.id)
       const live = note && !note.deleted_at ? note : null
-      if (live && live.content === edit.content && live.title === edit.title) return
-      if (live && edit.base && live.content === edit.base.content && live.title === edit.base.title) {
+      if (live && sameText(live, edit)) return
+      if (live && [edit.base, sent].some((from) => from && sameText(live, from))) {
         repos.saveNoteWithTasks(live.id, live.notebook_id, { title: edit.title, content: edit.content }, extractNoteTaskItems(doc))
         return
       }
@@ -171,16 +182,24 @@ export function saveOrKeep<T>(dir: string, edit: Edit, save: () => T | null, lan
   return null
 }
 
-/** Moves a note to the trash, with its refused edit in it when that goes in now. */
+/** The newest text of a page that closes while a save of it is under way: that save is through by now, `sent` is what it held. */
+export function saveLast(dir: string, edit: Edit, sent?: Text): void {
+  try {
+    putBack(edit, sent)
+    forget(edit.id)
+  } catch (err) {
+    console.error('saving a note at the end failed', err)
+    refused.set(edit.id, edit)
+    writeKept(dir, edit)
+  }
+}
+
+/** Moves a note to the trash with its refused edit in it. Refused again, the note stays, and its text with it. */
 export function removeWithEdit(id: number): void {
   const edit = refused.get(id)
   if (edit) {
-    try {
-      putBack(edit)
-      forget(id)
-    } catch (err) {
-      console.error('saving a note before its delete failed', err)
-    }
+    putBack(edit)
+    forget(id)
   }
   repos.removeNote(id)
 }

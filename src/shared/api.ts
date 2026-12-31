@@ -43,6 +43,8 @@ export interface InklingApi {
       items: NoteTaskItem[],
       base?: NoteBase
     ): Promise<{ note: Note; ids: number[] | null } | null>
+    /** The page's newest text as the window closes with a save still under way; `sent` is what that save holds. */
+    saveLast(noteId: number, patch: { title: string | null; content: string }, base?: NoteBase, sent?: NoteBase): Promise<void>
     /** Syncs the note's card lines into its linked deck, made on the first run and named `name`. */
     syncCards(noteId: number, notebookId: number, name: string, lines: NoteCardLine[]): Promise<{ deck: Deck; lineIds: number[] }>
   }

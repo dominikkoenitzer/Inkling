@@ -104,6 +104,8 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
   const unsavedRef = useRef(false)
   const titleInputRef = useRef<HTMLTextAreaElement>(null)
   const queueRef = useRef<Promise<void>>(Promise.resolve())
+  // What the save now under way holds.
+  const sentRef = useRef<{ title: string | null; content: string } | undefined>(undefined)
   const docRef = useRef<Record<string, unknown> | null>(null)
 
   const editor = useEditor({
@@ -168,6 +170,7 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
       const read = editor.isDestroyed ? null : editor.state.doc
       const items = extractNoteTaskItems(json)
       const patch = { title: titleRef.current || null, content: JSON.stringify(json) }
+      sentRef.current = patch
       let saved: Note | null
       if (!itemsEqual(items, lastItemsRef.current)) {
         // Rows and note in one step: an assistant's write between the two would be lost.
@@ -355,13 +358,22 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
       if (timerRef.current || unsavedRef.current) void doSave()
     }
     // A delete from the sidebar starts the pending save first and waits for it.
+    // The window goes before a save still under way answers, so the newest text does not wait for it.
+    const flushLast = (): void => {
+      if (savingRef.current === 0 || contentRef.current === null) return flush()
+      if (timerRef.current) clearTimeout(timerRef.current)
+      timerRef.current = null
+      const patch = { title: titleRef.current || null, content: JSON.stringify(readDoc()) }
+      const base = { title: baseTitleRef.current, content: contentRef.current }
+      api.notes.saveLast(noteId, patch, base, sentRef.current).catch((err: unknown) => console.error('the last save failed', err))
+    }
     const unregister = registerFlush(noteId, flush)
     window.addEventListener('blur', flush)
-    window.addEventListener('beforeunload', flush)
+    window.addEventListener('beforeunload', flushLast)
     return () => {
       unregister()
       window.removeEventListener('blur', flush)
-      window.removeEventListener('beforeunload', flush)
+      window.removeEventListener('beforeunload', flushLast)
       flush()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -2,7 +2,7 @@ import { app, clipboard, ipcMain, BrowserWindow, dialog, nativeTheme } from 'ele
 import { dirname, join } from 'path'
 import fs from 'fs'
 import * as repos from './repos'
-import { removeWithEdit, saveOrKeep } from './unsaved'
+import { removeWithEdit, saveLast, saveOrKeep } from './unsaved'
 import { assistantStatus, connectAssistant, disconnectAssistant, placesFor, setupJson, type AssistantId, type Launch } from './assistants'
 import { CHROME, TITLEBAR_HEIGHT, themeOf } from './window'
 import { RATINGS } from '@shared/fsrs'
@@ -57,6 +57,9 @@ export function registerIpc(): void {
     )
   })
   handle('notes.remove', removeWithEdit)
+  handle('notes.saveLast', (id: number, patch: { title: string | null; content: string }, base?: NoteBase, sent?: NoteBase) =>
+    saveLast(app.getPath('userData'), { id, ...patch, base }, sent)
+  )
   handle('notes.restore', repos.restoreNote)
   handle('notes.dropIfEmpty', repos.dropIfEmpty)
   handle(

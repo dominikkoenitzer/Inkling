@@ -19,6 +19,7 @@ const api: InklingApi = {
     restore: invoke('notes.restore'),
     dropIfEmpty: invoke('notes.dropIfEmpty'),
     saveWithTasks: invoke('notes.saveWithTasks'),
+    saveLast: invoke('notes.saveLast'),
     syncCards: invoke('notes.syncCards')
   },
   tasks: {

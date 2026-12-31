@@ -364,7 +364,7 @@ export async function deleteNote(noteId: number, title: string | null): Promise<
   } finally {
     deleting.delete(noteId)
   }
-  // The main process put it into the note on its way to the trash, or keeps it.
+  // The main process put it into the note on its way to the trash.
   unsavedEdits.delete(noteId)
   bumpData('notes')
   bumpData('tasks')
