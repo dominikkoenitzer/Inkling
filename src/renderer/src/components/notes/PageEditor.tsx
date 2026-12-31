@@ -99,6 +99,8 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
   // The stored title that content came with, the base the title is merged from.
   const baseTitleRef = useRef<string | null>(null)
   const savingRef = useRef(0)
+  // An edit whose save failed: kept on the page and tried again on the next flush.
+  const unsavedRef = useRef(false)
   const titleInputRef = useRef<HTMLTextAreaElement>(null)
   const queueRef = useRef<Promise<void>>(Promise.resolve())
   const docRef = useRef<Record<string, unknown> | null>(null)
@@ -244,6 +246,7 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
   // Tracked, so deleting this note waits for the save to land. A failed one takes "Saved" down.
   const doSave = (): Promise<boolean> =>
     saveNote(noteId, save()).then((saved) => {
+      unsavedRef.current = !saved
       if (!saved) setSavedAt(null)
       return saved
     })
@@ -296,7 +299,7 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
   useEffect(() => {
     if (!editor) return
     let alive = true
-    const idle = (): boolean => !timerRef.current && savingRef.current === 0 && contentRef.current !== null
+    const idle = (): boolean => !timerRef.current && !unsavedRef.current && savingRef.current === 0 && contentRef.current !== null
     const onFocus = (): void => {
       if (!idle()) return
       void peekNote(noteId).then((note) => {
@@ -322,7 +325,7 @@ export function PageEditor({ noteId }: { noteId: number }): React.JSX.Element {
   // Flush a pending save on unmount, when the window loses focus and when it closes.
   useEffect(() => {
     const flush = (): void => {
-      if (timerRef.current) void doSave()
+      if (timerRef.current || unsavedRef.current) void doSave()
     }
     // A delete from the sidebar starts the pending save first and waits for it.
     const unregister = registerFlush(noteId, flush)
