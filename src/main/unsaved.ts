@@ -28,7 +28,8 @@ const refused = new Map<number, Edit>()
 const files = new Map<number, string>()
 
 const FILE = /^note-\d+(?:-\d+)?\.md$/
-const DATA = /\n<!-- inkling (\{.*\}) -->\n$/
+// Not a dot: that one stops at a line separator (U+2028), which pasted text often holds.
+const DATA = /\n<!-- inkling (\{[^\n]*\}) -->\n$/
 
 /** The note as Markdown to read, and at the end the exact edit for the next start. */
 export function asFile(edit: Edit): string {
@@ -192,6 +193,11 @@ export function saveLast(dir: string, edit: Edit, sent?: Text): void {
     refused.set(edit.id, edit)
     writeKept(dir, edit)
   }
+}
+
+/** Clears a note left empty, but never one whose text is still waiting to be saved: it is empty in the database only. */
+export function dropUnlessKept(id: number): boolean {
+  return !refused.has(id) && repos.dropIfEmpty(id)
 }
 
 /** Moves a note to the trash with its refused edit in it. Refused again, the note stays, and its text with it. */

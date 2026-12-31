@@ -96,7 +96,7 @@ const inkling = {
     saveLast: async (...args: unknown[]) => call('notes.saveLast', ...args),
     remove: async (id: number) => call('notes.remove', id),
     restore: async (id: number) => repos.restoreNote(id),
-    dropIfEmpty: async (id: number) => repos.dropIfEmpty(id)
+    dropIfEmpty: async (id: number) => call('notes.dropIfEmpty', id)
   }
 }
 const freshWindow = (): void => {
@@ -307,6 +307,31 @@ describe('while the database keeps refusing', () => {
     expect(repos.getNote(id)).not.toBeNull()
     await (await show(id)).settle()
     expect(stored(id)).toContain('First words')
+  })
+
+  // The window asks before it has heard of the refusal, as when another program locks the database for seconds.
+  it('keeps the new note also when the window asks for it to be cleared too early', async () => {
+    const id = repos.createNote({ notebook_id: repos.homeNotebookId() }).id
+    const note = await show(id)
+    refuse()
+    editor().doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] }
+    editor().type('x', 'First words')
+    await note.settle()
+    allow()
+    expect(call('notes.dropIfEmpty', id)).toBe(false)
+    expect(repos.getNote(id)).not.toBeNull()
+  })
+
+  it.each([['line', '\u2028'], ['paragraph', '\u2029']])('comes back with a %s separator in it, as pasted text often has', async (_name, separator) => {
+    const note = await open('Lab notes', 'Buffer at pH 7')
+    refuse()
+    editor().type('Buffer at pH 7', `Buffer${separator}at pH 7.4`)
+    await note.settle()
+    unsaved.release(note.id)
+    allow()
+    unsaved.restoreKept(main.dir)
+    expect(stored(note.id)).toContain(`Buffer${separator}at pH 7.4`)
+    expect(files()).toEqual([])
   })
 
   it('goes to the trash with the note, so Undo brings it back', async () => {
