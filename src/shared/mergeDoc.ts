@@ -201,6 +201,17 @@ function todosById(n: DocJson): Map<unknown, DocJson | null> {
   return at
 }
 
+/** The to-dos of each task id in `n`, in the order of `todos`. */
+function copiesById(n: DocJson): Map<unknown, DocJson[]> {
+  const at = new Map<unknown, DocJson[]>()
+  for (const t of todos(n)) {
+    const copies = at.get(taskId(t))
+    if (copies) copies.push(t)
+    else at.set(taskId(t), [t])
+  }
+  return at
+}
+
 /** The first to-do of task `id` in `n`, in document order: the copy that keeps the task row. */
 function firstTodo(n: DocJson, id: unknown): DocJson | undefined {
   if (n.type === 'taskItem' && taskId(n) === id) return n
@@ -257,11 +268,14 @@ function carryTodos(base: DocJson, mine: DocJson, theirs: DocJson): [DocJson, Do
  */
 function dropMovedCopies(base: DocJson, sides: DocJson[], merged: DocJson): DocJson {
   let out = merged
-  const most = (id: unknown): number => Math.max(...sides.map((s) => todos(s).filter((t) => taskId(t) === id).length))
+  const inSides = sides.map(copiesById)
+  const most = (id: unknown): number => Math.max(...inSides.map((s) => s.get(id)?.length ?? 0))
+  // Counted again only after a to-do was taken out.
+  let inOut = copiesById(out)
   // Outer to-dos first, so one moved with a changed to-do inside it is placed whole.
   for (const [id, b] of [...todosById(base)].reverse()) {
     if (!b) continue
-    const copies = todos(out).filter((t) => taskId(t) === id)
+    const copies = inOut.get(id) ?? []
     if (copies.length <= most(id)) continue
     const moved = copies.find((t) => key(t) === key(b))
     const changed = copies.find((t) => key(t) !== key(b))
@@ -278,13 +292,16 @@ function dropMovedCopies(base: DocJson, sides: DocJson[], merged: DocJson): DocJ
       return content.length === 0 && n.content.length > 0 && n !== root ? null : { ...n, content }
     }
     out = walk(out) ?? out
+    inOut = copiesById(out)
   }
   // Copies all alike, as when both sides moved a to-do nobody changed: the first ones stay, as many as a side has.
   // Outer to-dos first as they are nested now, so copies of one stay alike while its inner ones go.
   const inBase = todosById(base)
   for (const id of new Set([...todos(out)].reverse().map(taskId).filter((id) => inBase.has(id)))) {
-    const copies = todos(out).filter((t) => taskId(t) === id)
-    if (copies.length > most(id) && copies.every((t) => key(t) === key(copies[0]))) out = keepFirst(out, id, most(id))
+    const copies = inOut.get(id) ?? []
+    if (copies.length <= most(id) || !copies.every((t) => key(t) === key(copies[0]))) continue
+    out = keepFirst(out, id, most(id))
+    inOut = copiesById(out)
   }
   return out
 }
