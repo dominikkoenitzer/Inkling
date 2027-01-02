@@ -240,3 +240,47 @@ describe('round trip with tiptapDocToMarkdown', () => {
     expect(markdownToDoc(tiptapDocToMarkdown(d))).toEqual(doc(p(t('see '), t('the docs', link('https://example.com'), bold), t(' ', link('https://example.com')), t('now'))))
   })
 })
+
+describe('markdownToDoc edges', () => {
+  it('reads a tab in the indent as four columns, in bullet, task and numbered lists', () => {
+    expect(markdownToDoc('- a\n\t- b')).toEqual(doc(ul(li(p(t('a')), ul(li(p(t('b'))))))))
+    expect(markdownToDoc('- [ ] a\n\t- [x] b')).toEqual(doc(tasks(task(false, p(t('a')), tasks(task(true, p(t('b'))))))))
+    expect(markdownToDoc('1. a\n\t1. b')).toEqual(doc(ol(li(p(t('a')), ol(li(p(t('b'))))))))
+    expect(markdownToDoc('- a\n\tmore')).toEqual(doc(ul(li(p(t('a')), p(t('more'))))))
+  })
+
+  it('reads a quote of only > as a quote holding an empty line', () => {
+    expect(markdownToDoc('>')).toEqual(doc({ type: 'blockquote', content: [p()] }))
+    expect(markdownToDoc('> a\n>\n> b')).toEqual(doc({ type: 'blockquote', content: [p(t('a')), p(t('b'))] }))
+  })
+
+  it('reads a backtick fence with a backtick after it as text, as a tilde fence may have one', () => {
+    expect(markdownToDoc('```a`b\nx')).toEqual(doc(p(t('```a`b')), p(t('x'))))
+    expect(markdownToDoc('~~~a`b\nx\n~~~')).toEqual(doc({ type: 'codeBlock', attrs: { language: 'a`b' }, content: [t('x')] }))
+  })
+
+  it('joins the text around a link it does not keep into one text node', () => {
+    expect(markdownToDoc('see [x](javascript:y) now')).toEqual(doc(p(t('see x now'))))
+  })
+
+  it('opens no emphasis before a space, and no underscore one inside a word', () => {
+    expect(markdownToDoc('a * b* c')).toEqual(doc(p(t('a * b* c'))))
+    expect(markdownToDoc('x_y_ z')).toEqual(doc(p(t('x_y_ z'))))
+    expect(markdownToDoc('_a_ b')).toEqual(doc(p(t('a', italic), t(' b'))))
+    expect(markdownToDoc('un*frig*gy')).toEqual(doc(p(t('un'), t('frig', italic), t('gy'))))
+  })
+
+  it('closes no underscore emphasis inside a word, though a star one', () => {
+    expect(markdownToDoc('_foo_bar')).toEqual(doc(p(t('_foo_bar'))))
+    expect(markdownToDoc('*a*b')).toEqual(doc(p(t('a', italic), t('b'))))
+  })
+
+  it('skips a code span in a link label and keeps brackets in the address', () => {
+    expect(markdownToDoc('[a `]` b](https://example.com)')).toEqual(doc(p(t('a ', link('https://example.com')), t(']', code), t(' b', link('https://example.com')))))
+    expect(markdownToDoc('[w](https://example.com/a_(b))')).toEqual(doc(p(t('w', link('https://example.com/a_(b)')))))
+    expect(markdownToDoc('[1] and x)')).toEqual(doc(p(t('[1] and x)'))))
+    expect(markdownToDoc('[1] x)')).toEqual(doc(p(t('[1] x)'))))
+    expect(markdownToDoc('[`x`](https://example.com)')).toEqual(doc(p(t('x', code))))
+    expect(markdownToDoc('[w](https://example.com)(note)')).toEqual(doc(p(t('w', link('https://example.com')), t('(note)'))))
+  })
+})
