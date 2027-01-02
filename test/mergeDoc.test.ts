@@ -341,6 +341,95 @@ describe('mergeDocs on generated edits', () => {
   })
 })
 
+describe('mergeDocs on generated moves', () => {
+  let seed = 1
+  const rnd = (): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff
+    return seed / 0x7fffffff
+  }
+  const int = (n: number): number => Math.floor(rnd() * n)
+  const any = <T,>(a: T[]): T => a[int(a.length)]
+  const copy = <T,>(d: T): T => JSON.parse(JSON.stringify(d)) as T
+  // Texts repeat in the base; what a side writes is new.
+  const POOL = ['Read ch 3', 'Lab report', 'Call Ana', 'Notes']
+  let uid = 0
+  let nextId = 1
+  const text = (tag: string): string => (tag === 'b' && rnd() < 0.35 ? any(POOL) : `${tag}${uid++}`)
+  const bullets = (...texts: string[]): DocJson => ({ type: 'bulletList', content: texts.map((t) => ({ type: 'listItem', content: [p(t)] })) })
+  const base = (): DocJson =>
+    doc(
+      ...Array.from({ length: 3 + int(4) }, () => {
+        const r = rnd()
+        if (r < 0.3) return p(text('b'))
+        if (r < 0.45) return bullets(text('b'), text('b'))
+        return list(...Array.from({ length: 1 + int(3) }, () => item(text('b'), nextId++, rnd() < 0.3)))
+      })
+    )
+  const todos = (n: DocJson, out: DocJson[] = []): DocJson[] => {
+    if (n.type === 'taskItem') out.push(n)
+    n.content?.forEach((c) => todos(c, out))
+    return out
+  }
+  const lists = (d: DocJson): DocJson[] => d.content!.filter((b) => b.type === 'taskList' && b.content!.length > 0)
+  const line = (n: DocJson): string => (n.content?.[0]?.content ?? []).map((c) => c.text ?? '').join('')
+
+  // Moves of blocks and to-dos, ticks, rewording, nesting, new lines and a to-do pasted twice.
+  const side = (from: DocJson, tag: string): DocJson => {
+    const d = copy(from)
+    const blocks = d.content!
+    for (let k = 1 + int(3); k > 0; k--) {
+      const op = any(['moveBlock', 'moveItem', 'tick', 'reword', 'nest', 'insert', 'paste'])
+      const ls = lists(d)
+      if (op === 'moveBlock' && blocks.length > 1) blocks.splice(int(blocks.length), 0, ...blocks.splice(int(blocks.length), 1))
+      else if (op === 'moveItem' && ls.length) {
+        const [it] = any(ls).content!.splice(0, 1)
+        any(ls).content!.push(it)
+      } else if (op === 'tick' && todos(d).length) {
+        const t = any(todos(d))
+        t.attrs = { ...t.attrs, checked: !t.attrs!.checked }
+      } else if (op === 'reword' && todos(d).length) any(todos(d)).content![0] = p(text(tag))
+      else if (op === 'nest') {
+        const l = ls.find((x) => x.content!.length > 1)
+        if (l) {
+          const [it] = l.content!.splice(1, 1)
+          l.content![0].content!.push(list(it))
+        }
+      } else if (op === 'insert') blocks.splice(int(blocks.length + 1), 0, rnd() < 0.5 ? p(text(tag)) : list(item(text(tag), null)))
+      // Only the editor pastes: an assistant edit gives each task id to one line.
+      else if (op === 'paste' && tag === 'm' && ls.length && todos(d).length) any(ls).content!.push(copy(any(todos(d))))
+      d.content = blocks.filter((b) => b.type !== 'taskList' || b.content!.length > 0)
+    }
+    return d
+  }
+
+  it('copies no to-do, drops no tick and loses no new line when both sides move lines around', () => {
+    const found: string[] = []
+    for (let run = 0; run < 3000; run++) {
+      seed = run + 1
+      const b = base()
+      const mine = side(b, 'm')
+      const theirs = side(b, 't')
+      const merged = mergeDocs(b, mine, theirs)
+      const ids = (d: DocJson, id: unknown): DocJson[] => todos(d).filter((t) => t.attrs!.taskId === id)
+      for (const id of new Set(todos(merged).map((t) => t.attrs!.taskId).filter((x) => x !== null))) {
+        const [m, t, o] = [mine, theirs, merged].map((d) => ids(d, id))
+        const reworded = (s: DocJson[]): boolean => s.some((x) => !ids(b, id).some((y) => line(y) === line(x)))
+        if (o.length > Math.max(m.length, t.length) && !(reworded(m) && reworded(t))) found.push(`run ${run}: to-do ${id} ${o.length} times`)
+        const [bt] = ids(b, id)
+        for (const [s, other] of [[m, t], [t, m]]) {
+          const tick = s[0]?.attrs!.checked
+          if (bt && s.length === 1 && tick !== bt.attrs!.checked && other.every((x) => x.attrs!.checked === bt.attrs!.checked) && !o.some((x) => x.attrs!.checked === tick)) found.push(`run ${run}: tick on ${id} dropped`)
+        }
+      }
+      const texts = (d: DocJson): string[] => JSON.stringify(d).match(/"text":"[^"]*"/g) ?? []
+      const [tb, to] = [b, merged].map(texts)
+      for (const t of [...texts(mine), ...texts(theirs)]) if (!tb.includes(t) && !to.includes(t)) found.push(`run ${run}: lost ${t}`)
+      if (JSON.stringify(mergeDocs(b, mine, copy(mine))) !== JSON.stringify(mine)) found.push(`run ${run}: both sides the same, result differs`)
+    }
+    expect(found).toEqual([])
+  })
+})
+
 describe('mergeTitle', () => {
   it('takes the stored title when the editor kept its own', () => {
     expect(mergeTitle('Lab', 'Lab', 'Lab week 3')).toBe('Lab week 3')
