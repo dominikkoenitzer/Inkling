@@ -249,3 +249,14 @@ describe('tiptapDocToMarkdown', () => {
     expect(tiptapDocToMarkdown(doc([para([text('intro'), { type: 'hardBreak' }, text('  ~~~~')])]))).toBe('intro  \n  \\~\\~\\~\\~\n')
   })
 })
+
+describe('edges no other test reaches', () => {
+  it('writes an empty line as nothing', () => {
+    expect(tiptapDocToMarkdown(doc([{ type: 'paragraph' }, para([text('Cell')])]))).toBe('Cell\n')
+  })
+
+  it('keeps a numbered list that starts at 0', () => {
+    const list = { type: 'orderedList', attrs: { start: 0 }, content: [{ type: 'listItem', content: [para([text('Zero')])] }] }
+    expect(tiptapDocToMarkdown(doc([list]))).toBe('0. Zero\n')
+  })
+})

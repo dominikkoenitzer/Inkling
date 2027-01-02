@@ -121,6 +121,11 @@ describe('mergeDocs', () => {
     expect(mergeDocs(base, mine, theirs)).toEqual(doc(p('Intro'), p('Plan'), p('End'), list(item('Call back', 1, true))))
   })
 
+  it('keeps the editor value of an attribute both sides set differently', () => {
+    const h = (level: number): DocJson => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text: 'Plan' }] })
+    expect(mergeDocs(doc(h(1), p('End')), doc(h(2), p('End')), doc(h(3), p('End')))).toEqual(doc(h(2), p('End')))
+  })
+
   it('keeps both versions of a line both sides changed, the editor one first', () => {
     const base = doc(p('Intro'), p('Plan'), p('End'))
     const mine = doc(p('Intro'), p('Plan for Monday'), p('End'))

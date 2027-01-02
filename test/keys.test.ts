@@ -348,5 +348,7 @@ describe('isBackKey', () => {
     expect(isBackKey(press('ArrowLeft', { altKey: true, shiftKey: true }), false)).toBe(false)
     expect(isBackKey(press('ArrowLeft', { altKey: true }), true)).toBe(false)
     expect(isBackKey(press('[', { metaKey: true }), false)).toBe(false)
+    expect(isBackKey(press('k', { metaKey: true }), true)).toBe(false)
+    expect(isBackKey(press('[', { metaKey: true, altKey: true }), true)).toBe(false)
   })
 })

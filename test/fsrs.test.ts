@@ -22,6 +22,7 @@ import {
   previewIntervals,
   retrievability,
   schedule,
+  calendarDaysBetween,
   type SchedulableCard
 } from '../src/shared/fsrs'
 
@@ -427,5 +428,38 @@ describe('stored parameters', () => {
     expect(w[0]).toBe(100)
     expect(w[7]).toBe(0.75)
     expect(w[20]).toBe(0.8)
+  })
+})
+
+describe('edges no other test reaches', () => {
+  it('switches units exactly at 30, 90 and 365 days', () => {
+    expect(formatInterval(30)).toBe('1.0mo')
+    expect(formatInterval(90)).toBe('3mo')
+    expect(formatInterval(365)).toBe('1.0y')
+  })
+
+  it('reads a whole day ahead as days, not hours', () => {
+    expect(dueIn(NOW.getTime() + 86_400_000, NOW.getTime())).toBe('in 1d')
+  })
+
+  it('gives no recall for a card without stability, even right after the review', () => {
+    expect(retrievability(0, 0)).toBe(0)
+    expect(retrievability(3, 0)).toBe(0)
+  })
+
+  it('counts no days from a stored time that cannot be read', () => {
+    expect(calendarDaysBetween('not a date', NOW)).toBe(0)
+  })
+
+  it('caps the stability after a lapse at what a same-day Again leaves', () => {
+    const w = DEFAULT_PARAMS
+    expect(nextForgetStability(1, 0.1, 0)).toBeCloseTo(0.1 / Math.exp(w[17] * w[18]), 10)
+  })
+
+  it('schedules a card missing its stability or difficulty as a new one, with no days elapsed', () => {
+    const half = { state: 'review' as const, stability: 5, difficulty: null, lastReview: daysAgo(4) }
+    expect(schedule(half, 3, NOW)).toEqual(schedule(fresh, 3, NOW))
+    expect(schedule({ ...half, stability: null, difficulty: 5 }, 3, NOW)).toEqual(schedule(fresh, 3, NOW))
+    expect(schedule({ ...fresh, lastReview: daysAgo(4) }, 3, NOW).elapsedDays).toBe(0)
   })
 })
