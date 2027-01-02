@@ -155,6 +155,21 @@ describe('mergeDocs', () => {
     expect(mergeDocs(base, theirs, mine)).toEqual(mine)
   })
 
+  it('keeps a to-do the editor pasted twice in a list the stored side moved, twice', () => {
+    const base = doc(p('Intro'), p('Plan'), list(item('Buy agar', 1), item('Book the room', 2, true)), p('End'))
+    const mine = doc(p('Intro'), p('Plan'), list(item('Buy agar', 1), item('Book the room', 2, true), item('Buy agar', 1)), p('End'))
+    const theirs = doc(p('Intro'), list(item('Buy agar', 1), item('Book the room', 2, true)), p('Plan'), p('End'))
+    const merged = doc(p('Intro'), list(item('Buy agar', 1), item('Book the room', 2, true)), p('Plan'), list(item('Buy agar', 1)), p('End'))
+    expect(mergeDocs(base, mine, theirs)).toEqual(merged)
+    expect(mergeDocs(base, theirs, mine)).toEqual(merged)
+  })
+
+  it('keeps a to-do the editor nested in a list the stored side moved, nested', () => {
+    const base = doc(p('Intro'), list(item('Buy agar', 1), item('Book the room', 2)), p('End'))
+    const nested = list({ type: 'taskItem', attrs: { checked: false, taskId: 1 }, content: [p('Buy agar'), list(item('Book the room', 2))] })
+    expect(mergeDocs(base, doc(p('Intro'), nested, p('End')), doc(list(item('Buy agar', 1), item('Book the room', 2)), p('Intro'), p('End')))).toEqual(doc(nested, p('Intro'), p('End')))
+  })
+
   it('changes nothing when both sides ticked a to-do and added a to-do after it the same way', () => {
     const base = doc(list(item('Buy agar', 1), item('Book the room', 2)), p('End'))
     const both = doc(list(item('Buy agar', 1, true), item('Book the room', 2)), list(item('Call Anna', null)), p('End'))
