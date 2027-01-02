@@ -232,14 +232,16 @@ function swap(n: DocJson, id: unknown, to: DocJson): DocJson {
  */
 function carryTodos(base: DocJson, mine: DocJson, theirs: DocJson): [DocJson, DocJson] {
   const inBase = todosById(base)
+  const inMine = todosById(mine)
   for (const changed of todos(theirs)) {
     const id = taskId(changed)
     const b = inBase.get(id)
     if (!b || key(b) === key(changed)) continue
     const m = firstTodo(mine, id)
     const t = todosById(theirs).get(id)
-    // The editor has the same change already: nothing to carry, and the stored side keeps it too.
-    if (m && t && key(m) === key(t)) continue
+    // The editor's one copy had the same change already: nothing to carry, and the stored side keeps it too.
+    const only = inMine.get(id)
+    if (only && t && key(only) === key(changed)) continue
     const merged = m && t ? mergeNode(b, m, t) : null
     if (!merged) continue
     mine = swap(mine, id, merged)

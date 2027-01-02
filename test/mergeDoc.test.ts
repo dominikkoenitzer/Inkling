@@ -178,6 +178,23 @@ describe('mergeDocs', () => {
     expect(mergeDocs(base, mine, both)).toEqual(mine)
   })
 
+  it('keeps a to-do once when the editor nested a to-do under it and the stored side reworded that one', () => {
+    const lab = (...sub: DocJson[]): DocJson => ({ type: 'taskItem', attrs: { checked: true, taskId: 1 }, content: [p('Lab'), list(...sub)] })
+    const base = doc(list(item('Lab', 1, true), item('Buy agar', 2)), list(item('Book the room', 3)), p('Plan'), list(item('Call Anna', 4)), p('Notes'), p('End'))
+    const mine = doc(list(item('Book the room', 3), item('Buy agar', 2)), p('Plan'), list(item('Call Anna', 4)), list(lab(item('Buy agar', 2))), p('Notes'), p('End'))
+    const theirs = doc(p('End'), list(lab(item('Buy agar 2kg', 2))), list(item('Book the room', 3)), p('Plan'), list(item('Call Anna', 4)), p('Notes'))
+    const merged = mergeDocs(base, mine, theirs)
+    expect(merged).toEqual(doc(p('End'), list(lab(item('Buy agar', 2))), list(item('Book the room', 3), item('Buy agar 2kg', 2)), p('Plan'), list(item('Call Anna', 4)), p('Notes')))
+  })
+
+  it('keeps a to-do the editor pasted elsewhere no more often than the editor has it, when the stored side changed it', () => {
+    const plan = (...sub: DocJson[]): DocJson => ({ type: 'taskItem', attrs: { checked: true, taskId: 4 }, content: [p('Plan'), list(...sub)] })
+    const base = doc(list(item('Lab', 1), item('Read', 2)), list(plan(item('Notes', 5))), p('End'))
+    const mine = doc(list(item('Lab', 1), item('Plan', 4, true), item('Read', 2)), list(plan(item('Notes', 5), item('Notes', 5))), p('End'))
+    const theirs = doc(list(item('Lab', 1), item('Read', 2)), list(item('Notes', 5, true)), list(item('Plan', 4, true)), p('End'))
+    expect(mergeDocs(base, mine, theirs)).toEqual(doc(list(item('Lab', 1), item('Plan', 4, true), item('Read', 2)), list(item('Notes', 5, true)), list(plan(item('Notes', 5))), p('End')))
+  })
+
   it('keeps a to-do both sides moved into different lists once, in the first place', () => {
     const base = doc(list(item('Buy agar', 1)), p('Plan'), list(item('Book the room', 2)), p('Mid'), list(item('Call Anna', 3)))
     const mine = doc(list(item('Buy agar', 1), item('Call Anna', 3)), p('Plan'), list(item('Book the room', 2)), p('Mid'))
