@@ -114,6 +114,14 @@ describe('mergeDocs', () => {
     expect(mergeDocs(base, base, theirs)).toEqual(theirs)
   })
 
+  it('keeps a to-do the stored side moved once when the editor ticked a to-do inside it', () => {
+    const nested = (...sub: DocJson[]): DocJson => ({ type: 'taskItem', attrs: { checked: false, taskId: 1 }, content: [p('Lab'), list(...sub)] })
+    const base = doc(p('Intro'), list(nested(item('Buy agar', 2), item('Book the room', 3))), p('Plan'), p('End'))
+    const mine = doc(p('Intro'), list(nested(item('Buy agar', 2, true), item('Book the room', 3))), p('Plan'), p('End'))
+    const theirs = doc(p('Intro'), p('Plan'), p('End'), list(nested(item('Buy agar', 2), item('Book the room', 3))))
+    expect(mergeDocs(base, mine, theirs)).toEqual(doc(p('Intro'), p('Plan'), p('End'), list(nested(item('Buy agar', 2, true), item('Book the room', 3)))))
+  })
+
   it('keeps a tick on a to-do the stored side moved, with no copies', () => {
     const base = doc(p('Intro'), list(item('Call back', 1)), p('Plan'), p('End'))
     const mine = doc(p('Intro'), list(item('Call back', 1, true)), p('Plan'), p('End'))

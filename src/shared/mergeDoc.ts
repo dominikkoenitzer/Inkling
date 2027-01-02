@@ -252,7 +252,8 @@ function carryTodos(base: DocJson, mine: DocJson, theirs: DocJson): [DocJson, Do
  */
 function dropMovedCopies(base: DocJson, sides: DocJson[], merged: DocJson): DocJson {
   let out = merged
-  for (const [id, b] of todosById(base)) {
+  // Outer to-dos first, so one moved with a changed to-do inside it is placed whole.
+  for (const [id, b] of [...todosById(base)].reverse()) {
     if (!b) continue
     const copies = todos(out).filter((t) => taskId(t) === id)
     if (copies.length <= Math.max(...sides.map((s) => todos(s).filter((t) => taskId(t) === id).length))) continue
