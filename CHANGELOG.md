@@ -6,6 +6,10 @@ All notable changes to Inkling are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+- A to-do an assistant moves while you tick or change it in the open note appears once, in its new
+  place, with your change. Before, it could appear twice and the tick could get lost.
+
 ## [0.9.5] - 2026-12-24
 
 ### Changed
