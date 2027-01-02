@@ -258,6 +258,22 @@ describe('tiptapDocToMarkdown', () => {
     expect(tiptapDocToMarkdown(doc([para([text('a~'), text('b', strike), text('~c')])]))).toBe('a\\~~~b~~\\~c\n')
   })
 
+  it('leaves a ~ or = alone where it opens and joins nothing', () => {
+    expect(tiptapDocToMarkdown(doc([para([text('a ~')])]))).toBe('a ~\n')
+    expect(tiptapDocToMarkdown(doc([para([text('x ~~ '), text('y', [{ type: 'bold' }])])]))).toBe('x ~~ **y**\n')
+    expect(tiptapDocToMarkdown(doc([para([text('a=', [{ type: 'link', attrs: { href: 'https://e.example' } }]), text('b')])]))).toBe('[a=](https://e.example)b\n')
+  })
+
+  it('escapes a = at the start of a text right after a highlight', () => {
+    const d = doc([para([text('a', [{ type: 'highlight' }]), text('=b')])])
+    expect(tiptapDocToMarkdown(d)).toBe('==a==\\=b\n')
+    expect(markdownToDoc(tiptapDocToMarkdown(d))).toEqual(d)
+  })
+
+  it('pads inline code only when a parser would strip its spaces', () => {
+    expect(tiptapDocToMarkdown(doc([para([text(' a', [{ type: 'code' }])])]))).toBe('` a`\n')
+  })
+
   it('escapes a line that would open a ~~~ fence', () => {
     expect(tiptapDocToMarkdown(doc([para([text('~~~')])]))).toBe('\\~\\~\\~\n')
     expect(tiptapDocToMarkdown(doc([para([text('~~~ not code')])]))).toBe('\\~\\~\\~ not code\n')
