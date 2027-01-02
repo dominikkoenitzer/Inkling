@@ -146,6 +146,19 @@ describe('mergeDocs', () => {
     expect(mergeDocs(base, mine, theirs)).toEqual(doc(p('Intro'), p('Plan'), p('End'), list(item('Call back', 1, true))))
   })
 
+  it('leaves no empty quote where both sides moved the quote holding a to-do', () => {
+    const quote: DocJson = { type: 'blockquote', content: [list(item('Call back', 1))] }
+    const mine = doc(quote, p('Intro'), p('Plan'), p('End'))
+    expect(mergeDocs(doc(p('Intro'), p('Plan'), quote, p('End')), mine, doc(p('Intro'), quote, p('Plan'), p('End')))).toEqual(mine)
+  })
+
+  it('keeps a to-do when both sides split its list and each moved the other to-do of it', () => {
+    const base = doc(p('Intro'), list(item('Buy agar', 1), item('Book the room', 2)), p('Plan'), p('End'))
+    const mine = doc(p('Intro'), list(item('Buy agar', 1)), p('Plan'), p('End'), list(item('Book the room', 2, true)))
+    const theirs = doc(p('Intro'), list(item('Book the room 9', 2)), list(item('Buy agar', 1)), p('Plan'), p('End'))
+    for (const merged of [mergeDocs(base, mine, theirs), mergeDocs(base, theirs, mine)]) expect(JSON.stringify(merged).split('"Buy agar"').length - 1).toBe(1)
+  })
+
   it('keeps a to-do list both sides moved to different places once, in the first place', () => {
     const todos = list(item('Buy agar', 1), item('Book the room', 2, true))
     const base = doc(p('Intro'), p('Plan'), todos, p('End'))
@@ -410,12 +423,15 @@ describe('mergeDocs on generated moves', () => {
     const d = copy(from)
     const blocks = d.content!
     for (let k = 1 + int(3); k > 0; k--) {
-      const op = any(['moveBlock', 'moveItem', 'tick', 'reword', 'nest', 'insert', 'paste'])
+      const op = any(['moveBlock', 'moveItem', 'split', 'tick', 'reword', 'nest', 'insert', 'paste'])
       const ls = lists(d)
       if (op === 'moveBlock' && blocks.length > 1) blocks.splice(int(blocks.length), 0, ...blocks.splice(int(blocks.length), 1))
       else if (op === 'moveItem' && ls.length) {
         const [it] = any(ls).content!.splice(0, 1)
         any(ls).content!.push(it)
+      } else if (op === 'split' && ls.length) {
+        const from = any(ls).content!
+        blocks.splice(int(blocks.length + 1), 0, list(...from.splice(int(from.length), 1)))
       } else if (op === 'tick' && todos(d).length) {
         const t = any(todos(d))
         t.attrs = { ...t.attrs, checked: !t.attrs!.checked }
@@ -434,7 +450,7 @@ describe('mergeDocs on generated moves', () => {
     return d
   }
 
-  it('copies no to-do, drops no tick and loses no new line when both sides move lines around', () => {
+  it('copies and loses no to-do, drops no tick and loses no new line when both sides move lines around', () => {
     const found: string[] = []
     for (let run = 0; run < 3000; run++) {
       seed = run + 1
@@ -446,12 +462,17 @@ describe('mergeDocs on generated moves', () => {
       for (const id of new Set(todos(merged).map((t) => t.attrs!.taskId).filter((x) => x !== null))) {
         const [m, t, o] = [mine, theirs, merged].map((d) => ids(d, id))
         const reworded = (s: DocJson[]): boolean => s.some((x) => !ids(b, id).some((y) => line(y) === line(x)))
-        if (o.length > Math.max(m.length, t.length) && !(reworded(m) && reworded(t))) found.push(`run ${run}: to-do ${id} ${o.length} times`)
+        // Each side put it under the other's: both nestings stay, so neither side's is lost.
+        const inItself = o.some((x) => todos(x).some((y) => y !== x && o.includes(y)))
+        if (o.length > Math.max(m.length, t.length) && !(reworded(m) && reworded(t)) && !inItself) found.push(`run ${run}: to-do ${id} ${o.length} times`)
         const [bt] = ids(b, id)
         for (const [s, other] of [[m, t], [t, m]]) {
           const tick = s[0]?.attrs!.checked
           if (bt && s.length === 1 && tick !== bt.attrs!.checked && other.every((x) => x.attrs!.checked === bt.attrs!.checked) && !o.some((x) => x.attrs!.checked === tick)) found.push(`run ${run}: tick on ${id} dropped`)
         }
+      }
+      for (const id of new Set(todos(b).map((t) => t.attrs!.taskId))) {
+        if (ids(mine, id).length && ids(theirs, id).length && !ids(merged, id).length) found.push(`run ${run}: to-do ${id} gone`)
       }
       const texts = (d: DocJson): string[] => JSON.stringify(d).match(/"text":"[^"]*"/g) ?? []
       const [tb, to] = [b, merged].map(texts)

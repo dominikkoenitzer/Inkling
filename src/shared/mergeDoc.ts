@@ -289,14 +289,14 @@ function dropMovedCopies(base: DocJson, sides: DocJson[], merged: DocJson): DocJ
   return out
 }
 
-/** `n` with only the first `count` to-dos of task `id`, in document order: the first keeps the task row. A list left empty goes too. */
+/** `n` with only the first `count` to-dos of task `id`, in document order: the first keeps the task row. A list or quote left empty goes too. */
 function keepFirst(n: DocJson, id: unknown, count: number): DocJson {
   let seen = 0
   const walk = (x: DocJson): DocJson | null => {
     if (x.type === 'taskItem' && taskId(x) === id) return seen++ < count ? x : null
     if (!x.content) return x
     const content = x.content.map(walk).filter((c): c is DocJson => c !== null)
-    return content.length === 0 && x.type === 'taskList' ? null : { ...x, content }
+    return content.length === 0 && x.content.length > 0 && x !== n ? null : { ...x, content }
   }
   return walk(n) ?? n
 }
@@ -364,12 +364,22 @@ function align(blocks: DocJson[], into: DocJson[]): number[] {
 function mergeBlocks(b: DocJson[], m: DocJson[], t: DocJson[]): DocJson[] {
   const inMine = align(b, m)
   const inTheirs = align(b, t)
+  const inEditor = new Set(m.map(key))
   const known = new Set([...b, ...m].map(key))
   const out: DocJson[] = []
+  // Stored blocks the editor has too: needed only where the editor's own went into a merged block.
+  const spare = new Set<DocJson>()
+  const store = (n: DocJson): void => {
+    if (known.has(key(n)) && !inEditor.has(key(n))) return
+    const entry = { ...n }
+    if (known.has(key(n))) spare.add(entry)
+    out.push(entry)
+  }
   let j = 0
   let k = 0
   const added = (mineTo: number, theirsTo: number): void => {
-    out.push(...m.slice(j, mineTo), ...t.slice(k, theirsTo).filter((n) => !known.has(key(n))))
+    out.push(...m.slice(j, mineTo))
+    t.slice(k, theirsTo).forEach(store)
     j = mineTo
     k = theirsTo
   }
@@ -386,12 +396,13 @@ function mergeBlocks(b: DocJson[], m: DocJson[], t: DocJson[]): DocJson[] {
       // A list or other container whose blocks the two sides deleted between them goes too.
       if (merged?.content?.length === 0 && b[i].content?.some((n) => !isInline(n))) continue
       // Two versions of one line that cannot be combined: both stay.
-      out.push(...(merged ? [merged] : [mn, ...(known.has(key(tn)) ? [] : [tn])]))
+      out.push(merged ?? mn)
+      if (!merged) store(tn)
       continue
     }
     // A block one side deleted stays when the other side changed it.
     if (mn && key(mn) !== key(b[i])) out.push(mn)
-    else if (tn && key(tn) !== key(b[i]) && !known.has(key(tn))) out.push(tn)
+    else if (tn && key(tn) !== key(b[i])) store(tn)
   }
   added(m.length, t.length)
   // A block both sides ended up with, each its own way, comes out no more often than one side has it.
@@ -402,7 +413,9 @@ function mergeBlocks(b: DocJson[], m: DocJson[], t: DocJson[]): DocJson[] {
   }
   const left = tally(m)
   for (const [s, c] of tally(t)) left.set(s, Math.max(c, left.get(s) ?? 0))
+  const whole = new Set(out.filter((n) => !spare.has(n)).map(key))
   return out.filter((n) => {
+    if (spare.has(n) && whole.has(key(n))) return false
     const s = key(n)
     const c = left.get(s)
     if (c === undefined) return true

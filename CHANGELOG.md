@@ -9,6 +9,11 @@ All notable changes to Inkling are documented here. The format is based on
 ### Fixed
 - A to-do an assistant moves while you tick or change it in the open note appears once, in its new
   place, with your change. Before, it could appear twice and the tick could get lost.
+- A to-do that you and an assistant both moved appears once, and is never lost. Before, it could
+  appear twice, and when each of you split the same list it could go missing.
+- A new line that you and an assistant added the same way appears once, also next to a to-do you
+  both ticked.
+- A code block whose language holds a backtick stays whole when an assistant edits the note.
 
 ## [0.9.5] - 2026-12-24
 
