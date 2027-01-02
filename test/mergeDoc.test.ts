@@ -126,6 +126,13 @@ describe('mergeDocs', () => {
     expect(mergeDocs(doc(h(1), p('End')), doc(h(2), p('End')), doc(h(3), p('End')))).toEqual(doc(h(2), p('End')))
   })
 
+  it('takes a tick on the one copy left of a to-do the editor had pasted twice, without failing', () => {
+    const base = doc(list(item('Call', 1)), p('Mid'), list(item('Call', 1)))
+    const theirs = doc(list(item('Call', 1, true)), p('Mid'))
+    expect(mergeDocs(base, base, theirs)).toEqual(theirs)
+    expect(mergeDocs(base, doc(list(item('Call', 1)), p('Mid line'), list(item('Call', 1))), theirs)).toEqual(doc(list(item('Call', 1, true)), p('Mid line')))
+  })
+
   it('keeps both versions of a line both sides changed, the editor one first', () => {
     const base = doc(p('Intro'), p('Plan'), p('End'))
     const mine = doc(p('Intro'), p('Plan for Monday'), p('End'))
