@@ -72,6 +72,13 @@ describe('tiptapDocToMarkdown', () => {
     ).toBe('`````md\nx\n````\ny\n`````\n')
   })
 
+  it('fences a code block with tildes when its language holds a backtick, so it reads back whole', () => {
+    const d = doc([{ type: 'codeBlock', attrs: { language: 'a`b' }, content: [text('x\n~~~\ny')] }, para([text('after')])])
+    expect(tiptapDocToMarkdown(d)).toBe('~~~~a`b\nx\n~~~\ny\n~~~~\n\nafter\n')
+    expect(markdownToDoc(tiptapDocToMarkdown(d))).toEqual(d)
+    expect(markdownToDoc('~~~a`b\nx\n~~~\n\nafter')).toEqual(doc([{ type: 'codeBlock', attrs: { language: 'a`b' }, content: [text('x')] }, para([text('after')])]))
+  })
+
   it('keeps every blank line inside a code block', () => {
     const block = (code: string): unknown => ({ type: 'codeBlock', attrs: { language: null }, content: [text(code)] })
     expect(tiptapDocToMarkdown(doc([block('a\n\n\nb')]))).toBe('```\na\n\n\nb\n```\n')

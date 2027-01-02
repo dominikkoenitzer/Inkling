@@ -151,8 +151,10 @@ function renderBlock(node: PMNode): string {
     case 'codeBlock': {
       const lang = typeof node.attrs?.language === 'string' ? node.attrs.language : ''
       const code = (node.content ?? []).map((c) => c.text ?? '').join('')
-      // a line of three or more backticks inside closes a fence no longer than it
-      const fence = '`'.repeat(Math.max(3, ...(code.match(/`+/g) ?? []).map((run) => run.length + 1)))
+      // a backtick fence cannot carry a backtick in its language; a tilde fence can
+      const mark = lang.includes('`') ? '~' : '`'
+      // a line of three or more of the fence's marks inside closes a fence no longer than it
+      const fence = mark.repeat(Math.max(3, ...(code.match(mark === '`' ? /`+/g : /~+/g) ?? []).map((run) => run.length + 1)))
       return fence + lang + '\n' + code + '\n' + fence
     }
     case 'horizontalRule':
