@@ -106,6 +106,21 @@ describe('mergeDocs', () => {
     expect(mergeDocs(base, mine, theirs)).toEqual(doc(list(nested('Lab', 1, item('Buy agar', 2)), item('Book the room', 3, true))))
   })
 
+  it('keeps a to-do the stored side moved and ticked once, where it moved it', () => {
+    const base = doc(p('Intro'), list(item('Call back', 1)), p('Plan'), p('End'))
+    const mine = doc(p('Intro line'), list(item('Call back', 1)), p('Plan'), p('End'))
+    const theirs = doc(p('Intro'), p('Plan'), p('End'), list(item('Call back', 1, true)))
+    expect(mergeDocs(base, mine, theirs)).toEqual(doc(p('Intro line'), p('Plan'), p('End'), list(item('Call back', 1, true))))
+    expect(mergeDocs(base, base, theirs)).toEqual(theirs)
+  })
+
+  it('keeps a tick on a to-do the stored side moved, with no copies', () => {
+    const base = doc(p('Intro'), list(item('Call back', 1)), p('Plan'), p('End'))
+    const mine = doc(p('Intro'), list(item('Call back', 1, true)), p('Plan'), p('End'))
+    const theirs = doc(p('Intro'), p('Plan'), p('End'), list(item('Call back', 1)))
+    expect(mergeDocs(base, mine, theirs)).toEqual(doc(p('Intro'), p('Plan'), p('End'), list(item('Call back', 1, true))))
+  })
+
   it('keeps both versions of a line both sides changed, the editor one first', () => {
     const base = doc(p('Intro'), p('Plan'), p('End'))
     const mine = doc(p('Intro'), p('Plan for Monday'), p('End'))

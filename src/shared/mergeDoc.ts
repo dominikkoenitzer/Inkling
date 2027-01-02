@@ -10,9 +10,13 @@ const key = (v: unknown): string => JSON.stringify(v) ?? ''
  * sides changed differently is kept in both versions, the editor's first, so no text of either
  * side is lost.
  */
-export function mergeDocs(base: DocJson, mine: DocJson, theirs: DocJson): DocJson {
-  ;[mine, theirs] = carryTodos(base, mine, theirs)
-  const merged = mergeNode(base, mine, theirs) ?? { ...mine, content: [...(mine.content ?? []), ...unseen(base.content ?? [], mine.content ?? [], theirs.content ?? [])] }
+export function mergeDocs(base: DocJson, editor: DocJson, stored: DocJson): DocJson {
+  const [mine, theirs] = carryTodos(base, editor, stored)
+  const merged = dropMovedCopies(
+    base,
+    [editor, stored],
+    mergeNode(base, mine, theirs) ?? { ...mine, content: [...(mine.content ?? []), ...unseen(base.content ?? [], mine.content ?? [], theirs.content ?? [])] }
+  )
   // A note needs one line, even when the two sides deleted every line between them.
   return merged.content?.length ? merged : { ...merged, content: [{ type: 'paragraph' }] }
 }
@@ -240,6 +244,32 @@ function carryTodos(base: DocJson, mine: DocJson, theirs: DocJson): [DocJson, Do
     theirs = swap(theirs, id, b)
   }
   return [mine, theirs]
+}
+
+/**
+ * A to-do the stored side moved comes out twice by position when either side changed it: changed
+ * in its old place and as it was in its new one. It stays once, in the new place, with the change.
+ */
+function dropMovedCopies(base: DocJson, sides: DocJson[], merged: DocJson): DocJson {
+  let out = merged
+  for (const [id, b] of todosById(base)) {
+    if (!b) continue
+    const copies = todos(out).filter((t) => taskId(t) === id)
+    if (copies.length <= Math.max(...sides.map((s) => todos(s).filter((t) => taskId(t) === id).length))) continue
+    const moved = copies.find((t) => key(t) === key(b))
+    const changed = copies.find((t) => key(t) !== key(b))
+    if (!moved || !changed) continue
+    const walk = (n: DocJson): DocJson | null => {
+      if (n === changed) return null
+      if (n === moved) return changed
+      if (!n.content) return n
+      const content = n.content.map(walk).filter((c): c is DocJson => c !== null)
+      // A list left without its only to-do goes too.
+      return content.length === 0 && n.type === 'taskList' ? null : { ...n, content }
+    }
+    out = walk(out) ?? out
+  }
+  return out
 }
 
 /** A block with the texts and task ids inside it counted, by which two versions of it can be told alike. */
