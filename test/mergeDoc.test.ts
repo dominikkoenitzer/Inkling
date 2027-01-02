@@ -122,6 +122,23 @@ describe('mergeDocs', () => {
     expect(mergeDocs(base, mine, theirs)).toEqual(doc(p('Intro'), p('Plan'), p('End'), list(nested(item('Buy agar', 2, true), item('Book the room', 3)))))
   })
 
+  it('keeps both to-dos when each side put one under the other', () => {
+    const under = (text: string, id: number, sub: DocJson): DocJson => ({ type: 'taskItem', attrs: { checked: false, taskId: id }, content: [p(text), list(sub)] })
+    const alpha = item('Alpha', 1)
+    const beta = item('Beta', 2)
+    const merged = JSON.stringify(mergeDocs(doc(p('Intro'), list(alpha, beta)), doc(p('Intro'), list(under('Alpha', 1, beta))), doc(p('Intro'), list(under('Beta', 2, alpha)))))
+    expect(merged).toContain('Alpha')
+    expect(merged).toContain('Beta')
+  })
+
+  it('leaves no empty quote where the stored side moved the ticked to-do out of it', () => {
+    const quote = (...blocks: DocJson[]): DocJson => ({ type: 'blockquote', content: blocks })
+    const base = doc(quote(list(item('Call back', 1))), p('Plan'), p(), p('End'))
+    const mine = doc(quote(list(item('Call back', 1, true))), p('Plan'), p(), p('End'))
+    const theirs = doc(p('Plan'), p(), p('End'), list(item('Call back', 1)))
+    expect(mergeDocs(base, mine, theirs)).toEqual(doc(p('Plan'), p(), p('End'), list(item('Call back', 1, true))))
+  })
+
   it('keeps a tick on a to-do the stored side moved, with no copies', () => {
     const base = doc(p('Intro'), list(item('Call back', 1)), p('Plan'), p('End'))
     const mine = doc(p('Intro'), list(item('Call back', 1, true)), p('Plan'), p('End'))

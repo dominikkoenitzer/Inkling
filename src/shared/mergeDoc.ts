@@ -260,13 +260,16 @@ function dropMovedCopies(base: DocJson, sides: DocJson[], merged: DocJson): DocJ
     const moved = copies.find((t) => key(t) === key(b))
     const changed = copies.find((t) => key(t) !== key(b))
     if (!moved || !changed) continue
+    // Each side put it under the other's: taking the outer one out would take the inner one too.
+    if (todos(changed).includes(moved)) continue
+    const root = out
     const walk = (n: DocJson): DocJson | null => {
       if (n === changed) return null
       if (n === moved) return changed
       if (!n.content) return n
       const content = n.content.map(walk).filter((c): c is DocJson => c !== null)
-      // A list left without its only to-do goes too.
-      return content.length === 0 && n.type === 'taskList' ? null : { ...n, content }
+      // A list or quote left without its only to-do goes too.
+      return content.length === 0 && n.content.length > 0 && n !== root ? null : { ...n, content }
     }
     out = walk(out) ?? out
   }
