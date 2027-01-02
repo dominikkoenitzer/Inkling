@@ -155,6 +155,14 @@ describe('mergeDocs', () => {
     expect(mergeDocs(base, theirs, mine)).toEqual(mine)
   })
 
+  it('changes nothing when both sides ticked a to-do and added a to-do after it the same way', () => {
+    const base = doc(list(item('Buy agar', 1), item('Book the room', 2)), p('End'))
+    const both = doc(list(item('Buy agar', 1, true), item('Book the room', 2)), list(item('Call Anna', null)), p('End'))
+    expect(mergeDocs(base, both, both)).toEqual(both)
+    const mine = doc(list(item('Buy agar', 1, true), item('Book the room', 2)), list(item('Call Anna', null)), p('End line'))
+    expect(mergeDocs(base, mine, both)).toEqual(mine)
+  })
+
   it('keeps a to-do both sides moved into different lists once, in the first place', () => {
     const base = doc(list(item('Buy agar', 1)), p('Plan'), list(item('Book the room', 2)), p('Mid'), list(item('Call Anna', 3)))
     const mine = doc(list(item('Buy agar', 1), item('Call Anna', 3)), p('Plan'), list(item('Book the room', 2)), p('Mid'))

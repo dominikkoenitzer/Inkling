@@ -238,6 +238,8 @@ function carryTodos(base: DocJson, mine: DocJson, theirs: DocJson): [DocJson, Do
     if (!b || key(b) === key(changed)) continue
     const m = firstTodo(mine, id)
     const t = todosById(theirs).get(id)
+    // The editor has the same change already: nothing to carry, and the stored side keeps it too.
+    if (m && t && key(m) === key(t)) continue
     const merged = m && t ? mergeNode(b, m, t) : null
     if (!merged) continue
     mine = swap(mine, id, merged)
