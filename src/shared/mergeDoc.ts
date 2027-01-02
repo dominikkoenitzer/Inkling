@@ -249,14 +249,19 @@ function carryTodos(base: DocJson, mine: DocJson, theirs: DocJson): [DocJson, Do
 /**
  * A to-do the stored side moved comes out twice by position when either side changed it: changed
  * in its old place and as it was in its new one. It stays once, in the new place, with the change.
+ * One both sides moved to different places, unchanged, stays once too, in the first place.
  */
 function dropMovedCopies(base: DocJson, sides: DocJson[], merged: DocJson): DocJson {
   let out = merged
   // Outer to-dos first, so one moved with a changed to-do inside it is placed whole.
   for (const [id, b] of [...todosById(base)].reverse()) {
-    if (!b) continue
     const copies = todos(out).filter((t) => taskId(t) === id)
     if (copies.length <= Math.max(...sides.map((s) => todos(s).filter((t) => taskId(t) === id).length))) continue
+    if (copies.every((t) => key(t) === key(copies[0]))) {
+      out = keepFirst(out, id)
+      continue
+    }
+    if (!b) continue
     const moved = copies.find((t) => key(t) === key(b))
     const changed = copies.find((t) => key(t) !== key(b))
     if (!moved || !changed) continue
@@ -274,6 +279,22 @@ function dropMovedCopies(base: DocJson, sides: DocJson[], merged: DocJson): DocJ
     out = walk(out) ?? out
   }
   return out
+}
+
+/** `n` with only the first to-do of task `id`, in document order: the one that keeps the task row. A list left empty goes too. */
+function keepFirst(n: DocJson, id: unknown): DocJson {
+  let seen = false
+  const walk = (x: DocJson): DocJson | null => {
+    if (x.type === 'taskItem' && taskId(x) === id) {
+      if (seen) return null
+      seen = true
+      return x
+    }
+    if (!x.content) return x
+    const content = x.content.map(walk).filter((c): c is DocJson => c !== null)
+    return content.length === 0 && x.type === 'taskList' ? null : { ...x, content }
+  }
+  return walk(n) ?? n
 }
 
 /** A block with the texts and task ids inside it counted, by which two versions of it can be told alike. */

@@ -146,6 +146,22 @@ describe('mergeDocs', () => {
     expect(mergeDocs(base, mine, theirs)).toEqual(doc(p('Intro'), p('Plan'), p('End'), list(item('Call back', 1, true))))
   })
 
+  it('keeps a to-do list both sides moved to different places once, in the first place', () => {
+    const todos = list(item('Buy agar', 1), item('Book the room', 2, true))
+    const base = doc(p('Intro'), p('Plan'), todos, p('End'))
+    const mine = doc(todos, p('Intro'), p('Plan'), p('End'))
+    const theirs = doc(p('Intro'), todos, p('Plan'), p('End'))
+    expect(mergeDocs(base, mine, theirs)).toEqual(mine)
+    expect(mergeDocs(base, theirs, mine)).toEqual(mine)
+  })
+
+  it('keeps a to-do both sides moved into different lists once, in the first place', () => {
+    const base = doc(list(item('Buy agar', 1)), p('Plan'), list(item('Book the room', 2)), p('Mid'), list(item('Call Anna', 3)))
+    const mine = doc(list(item('Buy agar', 1), item('Call Anna', 3)), p('Plan'), list(item('Book the room', 2)), p('Mid'))
+    const theirs = doc(list(item('Buy agar', 1)), p('Plan'), list(item('Book the room', 2), item('Call Anna', 3)), p('Mid'))
+    expect(mergeDocs(base, mine, theirs)).toEqual(mine)
+  })
+
   it('keeps the editor value of an attribute both sides set differently', () => {
     const h = (level: number): DocJson => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text: 'Plan' }] })
     expect(mergeDocs(doc(h(1), p('End')), doc(h(2), p('End')), doc(h(3), p('End')))).toEqual(doc(h(2), p('End')))
