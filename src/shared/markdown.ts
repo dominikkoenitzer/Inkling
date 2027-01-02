@@ -107,7 +107,9 @@ function renderList(node: PMNode, marker: (index: number, item: PMNode) => strin
         .map((l) => (l ? pad + l : l))
         .join('\n')
     // an item holding more blocks than its first line is set off from the next by a blank line
-    out += (i === 0 ? '' : loose ? '\n\n' : '\n') + head + firstText.replace(/\n[\s\S]*/, indent) + (blocks ? gap + indent(blocks) : '')
+    // spaces at the end of the first line would join the block under it as a broken line; a paragraph drops them anyway
+    const lineText = blocks ? firstText.replace(/[ \t]+$/, '') : firstText
+    out += (i === 0 ? '' : loose ? '\n\n' : '\n') + head + lineText.replace(/\n[\s\S]*/, indent) + (blocks ? gap + indent(blocks) : '')
     loose = blocks !== ''
   })
   return out

@@ -162,6 +162,14 @@ describe('tiptapDocToMarkdown', () => {
     expect(tiptapDocToMarkdown(doc([item([para([text('a')]), { type: 'horizontalRule' }])]))).toBe('- a\n\n  ---\n')
   })
 
+  it('keeps the second paragraph of a list item apart when the first ends in spaces', () => {
+    const task = (first: string): unknown =>
+      doc([{ type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false, taskId: null }, content: [para([text(first)]), para([text('at the shop')])] }] }])
+    expect(markdownToDoc(tiptapDocToMarkdown(task('Buy milk  ')))).toEqual(task('Buy milk'))
+    const bullet = (first: unknown[]): unknown => doc([{ type: 'bulletList', content: [{ type: 'listItem', content: [para(first), para([text('b')])] }] }])
+    expect(markdownToDoc(tiptapDocToMarkdown(bullet([text('a', [{ type: 'bold' }]), text('   ')])))).toEqual(bullet([text('a', [{ type: 'bold' }])]))
+  })
+
   it('keeps a broken line and trailing spaces in code inside a quote', () => {
     const quote = (content: unknown[]): unknown => doc([{ type: 'blockquote', content }])
     const broken = quote([para([text('a'), { type: 'hardBreak' }, text('b')])])
